@@ -109,6 +109,18 @@ def build_targets(scope="all"):
                         targets.append((a, m))
         except Exception as e:
             print("конкуренты не прочитались:", e, flush=True)
+        # Конкуренты, которых добавили в PPC Scorecard (раздел «Конкуренты»); скрытые там — не собираем
+        try:
+            with _conn() as c, c.cursor() as cur:
+                cur.execute("SELECT to_regclass('scorecard.competitors')")
+                if cur.fetchone()[0]:
+                    cur.execute("SELECT asin, country FROM scorecard.competitors WHERE removed_at IS NULL")
+                    for a, m in cur.fetchall():
+                        if (a, m) not in seen:
+                            seen.add((a, m))
+                            targets.append((a, m))
+        except Exception as e:
+            print("конкуренты скоркарда не прочитались:", e, flush=True)
 
     return targets
 
