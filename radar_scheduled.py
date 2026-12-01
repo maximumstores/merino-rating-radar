@@ -104,6 +104,7 @@ def build_targets(scope="all"):
             with _conn() as c, c.cursor() as cur:
                 cur.execute("SELECT asin, market FROM competitors WHERE market <> ''")
                 for a, m in cur.fetchall():
+                    COMP_KEYS.add((a, m))
                     if (a, m) not in seen:
                         seen.add((a, m))
                         targets.append((a, m))
@@ -116,6 +117,7 @@ def build_targets(scope="all"):
                 if cur.fetchone()[0]:
                     cur.execute("SELECT asin, country FROM scorecard.competitors WHERE removed_at IS NULL")
                     for a, m in cur.fetchall():
+                        COMP_KEYS.add((a, m))
                         if (a, m) not in seen:
                             seen.add((a, m))
                             targets.append((a, m))
@@ -136,12 +138,48 @@ def pick_shard(pairs, shard, shards):
 
 
 BATCH_SIZE = int(os.environ.get("RADAR_BATCH", "50"))
+COMP_KEYS = set()   # (asin, market) конкурентов этого прогона — справку пишем только по ним
+
+
+def save_comp_info(rows):
+    """Справка о конкурентах для PPC Scorecard: название, бренд, парент, фото → scorecard.competitor_info.
+    Таблицы нет — молча пропускаем. Пустое значение не затирает уже известное."""
+    vals = []
+    for d in rows:
+        m = d.get("_market")
+        a = str(d.get("asin") or "").strip().upper()
+        if (a, m) not in COMP_KEYS or not m:
+            continue
+        t, b, p, img = (d.get("title") or None), (d.get("brand") or None), (d.get("parent_asin") or None), (d.get("image_url") or None)
+        if t or b or p or img:
+            vals.append((m, a, t, b, p, img))
+    if not vals:
+        return
+    try:
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("SELECT to_regclass('scorecard.competitor_info')")
+            if not cur.fetchone()[0]:
+                return
+            for v in vals:
+                cur.execute("""
+                    INSERT INTO scorecard.competitor_info (country, asin, title, brand, parent_asin, image_url)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (country, asin) DO UPDATE SET
+                      title = COALESCE(EXCLUDED.title, competitor_info.title),
+                      brand = COALESCE(EXCLUDED.brand, competitor_info.brand),
+                      parent_asin = COALESCE(EXCLUDED.parent_asin, competitor_info.parent_asin),
+                      image_url = COALESCE(EXCLUDED.image_url, competitor_info.image_url),
+                      updated_at = now()""", v)
+    except Exception as e:
+        print("справка о конкурентах не сохранилась:", e, flush=True)
 
 
 def collect_one(asin, market):
     """Один ASIN. Только сбор — запись идёт пачками в run(), чтобы не жечь коннекты."""
     try:
-        return check_asin_api(asin, market=market, log=lambda m: None)
+        res = check_asin_api(asin, market=market, log=lambda m: None)
+        res["_market"] = market
+        return res
     except Exception as e:
         return {"asin": asin, "source": "none", "rating": None, "count": None,
                 "hist": {}, "image_url": None, "bsr": None, "note": f"ошибка: {e}"[:200]}
@@ -178,6 +216,7 @@ def run(shard=0, shards=1, scope="all"):
             save_batch(buffer)
         except Exception as e:
             print(f"  пачка не сохранилась ({len(buffer)}): {e}", flush=True)
+        save_comp_info(buffer)
         buffer = []
 
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
