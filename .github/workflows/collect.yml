@@ -14,7 +14,7 @@ on:
         description: "Что собирать"
         type: choice
         default: all
-        options: [all, child, parent, competitor]
+        options: [all, child, parent, competitor, scorecard]
 
 concurrency:
   group: radar-collect
@@ -46,7 +46,7 @@ jobs:
           SCRAPINGDOG_API_KEY: ${{ secrets.SCRAPINGDOG_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           RADAR_TZ: Europe/Kyiv
-          RADAR_WORKERS: "8"     # 10 шардов x 8 = 80 одновременных при лимите 100
+          RADAR_WORKERS: "4"     # 10 шардов x 4 = 40 одновременных — запас под тариф Standard (лимит 50), Listings тоже ходит в Scrapingdog
           RADAR_BATCH: "50"      # запись в базу пачками
           DB_POOL_MAX: "6"       # соединений на шард
           BSR_RETRIES: "3"
