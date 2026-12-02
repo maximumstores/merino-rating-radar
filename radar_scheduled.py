@@ -271,7 +271,7 @@ def notify():
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--shard", type=int, default=0)
-    ap.add_argument("--scope", default="all", choices=["all", "child", "parent", "competitor"],
+    ap.add_argument("--scope", default="all", choices=["all", "child", "parent", "competitor", "scorecard"],
                     help="что собирать: весь список или только один срез")
     ap.add_argument("--shards", type=int, default=1)
     ap.add_argument("--force", action="store_true", help="не проверять время и факт сбора")
