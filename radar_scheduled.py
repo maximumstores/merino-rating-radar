@@ -73,7 +73,7 @@ def markets_map():
 def build_targets(scope="all"):
     """Что собирать: [(asin, market)].
 
-    scope: all | child | parent | competitor — чтобы можно было гонять
+    scope: all | child | parent | competitor | scorecard — чтобы можно было гонять
     портфели и конкурентов по отдельности, не тратя запросы на всё сразу.
     """
     mk = markets_map()
@@ -98,6 +98,22 @@ def build_targets(scope="all"):
             if pair not in seen:
                 seen.add(pair)
                 targets.append(pair)
+
+    # Наши листинги для BSR в PPC Scorecard: по одному продающему чайлду на парент во всех 7 странах
+    # (у вариаций BSR общий) — представление scorecard.bsr_targets. Нет его — пропускаем.
+    if scope in ("all", "scorecard"):
+        try:
+            with _conn() as c, c.cursor() as cur:
+                cur.execute("SELECT to_regclass('scorecard.bsr_targets')")
+                if cur.fetchone()[0]:
+                    cur.execute("SELECT asin, country FROM scorecard.bsr_targets")
+                    n = 0
+                    for a, m in cur.fetchall():
+                        if (a, m) not in seen:
+                            seen.add((a, m)); targets.append((a, m)); n += 1
+                    print(f"наши листинги для скоркарда: +{n}", flush=True)
+        except Exception as e:
+            print("наши листинги скоркарда не прочитались:", e, flush=True)
 
     if scope in ("all", "competitor"):
         try:
