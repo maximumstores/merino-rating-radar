@@ -1,0 +1,67 @@
+"""Rating Radar в Cloud Run (после переезда с GitHub Actions и Heroku): одна точка входа для заданий.
+
+    python cloudrun.py collect   — сбор; задание из 10 задач, шард = CLOUD_RUN_TASK_INDEX (как матрица в collect.yml)
+    python cloudrun.py finish    — после сбора: «последнее по ASIN», прогноз, алерты по портфелям, сводка по конкурентам
+    python cloudrun.py bot       — команды Telegram-ботов (/start и др.)
+
+Секреты: DATABASE_URL и SCRAPINGDOG_API_KEY — переменными из Secret Manager; токены Telegram-ботов — одним
+секретом rr-env (строки KEY=VALUE), смонтированным файлом /secrets/rr-env/env. Значения нигде не печатаются.
+"""
+import os
+import subprocess
+import sys
+
+ENV_FILE = os.environ.get("RR_ENV_FILE", "/secrets/rr-env/env")
+if os.path.exists(ENV_FILE):
+    from dotenv import load_dotenv
+    load_dotenv(ENV_FILE, override=False)
+
+os.environ.setdefault("RADAR_TZ", "Europe/Kyiv")
+os.environ.setdefault("RADAR_WORKERS", "3")     # 10 задач x 3 = 30 одновременных: Scrapingdog Standard (лимит 50) + Listings до 12
+os.environ.setdefault("RADAR_BATCH", "50")
+os.environ.setdefault("DB_POOL_MAX", "6")
+os.environ.setdefault("BSR_RETRIES", "3")
+
+
+def step(title, args):
+    print(f"== {title}", flush=True)
+    r = subprocess.run([sys.executable, *args])
+    if r.returncode:
+        print(f"   {title}: код {r.returncode}", flush=True)
+    return r.returncode
+
+
+def collect():
+    shard = int(os.environ.get("CLOUD_RUN_TASK_INDEX", "0"))
+    shards = int(os.environ.get("CLOUD_RUN_TASK_COUNT", "1"))
+    args = ["radar_scheduled.py", "--shard", str(shard), "--shards", str(shards), "--scope", os.environ.get("RADAR_SCOPE", "all")]
+    if os.environ.get("RADAR_FORCE") == "1":
+        args.append("--force")
+    return step(f"сбор, шард {shard} из {shards}", args)
+
+
+def finish():
+    bad = 0
+    bad |= step("последнее по ASIN", ["-c", "import collector; print('asin_latest:', collector.refresh_latest())"])
+    os.environ.setdefault("FORECAST_HORIZON", "14")
+    bad |= step("прогноз рейтинга", ["forecast.py", "--save", "--if-new-data"])
+    os.environ.setdefault("PORTFOLIO_REPORT_TIMES", "09:00,17:00")
+    bad |= step("алерты по портфелям", ["-c", (
+        "import os, notifier\n"
+        "ok, why = notifier.due_now('portfolio_report', os.environ.get('PORTFOLIO_REPORT_TIMES', '09:00,17:00'), mark=False)\n"
+        "print('пропуск отправки:', why) if not ok else None\n"
+        "res = notifier.notify_portfolios(header='Rating Radar — сбор') if ok else {}\n"
+        "ok and any(v[0] for v in res.values()) and notifier.mark_sent('portfolio_report', why)\n")])
+    os.environ.setdefault("COMP_MIN_REVIEWS", "20")
+    os.environ.setdefault("COMP_REPORT_TIMES", "09:00,17:00")
+    bad |= step("сводка по конкурентам", ["comp_report.py", "--at", os.environ["COMP_REPORT_TIMES"]])
+    return bad
+
+
+def bot():
+    return step("команды ботов", ["-c", "import notifier; print('обработано:', notifier.process_all_channels())"])
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1] if len(sys.argv) > 1 else "collect"
+    sys.exit({"collect": collect, "finish": finish, "bot": bot}[mode]())
