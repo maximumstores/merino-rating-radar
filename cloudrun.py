@@ -3,6 +3,7 @@
     python cloudrun.py collect   — сбор; задание из 10 задач, шард = CLOUD_RUN_TASK_INDEX (как матрица в collect.yml)
     python cloudrun.py finish    — после сбора: «последнее по ASIN», прогноз, алерты по портфелям, сводка по конкурентам
     python cloudrun.py bot       — команды Telegram-ботов (/start и др.)
+    python cloudrun.py tick      — раз в 30 мин: если пришло время автосбора из настроек дашборда — запускает rr-collect
 
 Секреты: DATABASE_URL и SCRAPINGDOG_API_KEY — переменными из Secret Manager; токены Telegram-ботов — одним
 секретом rr-env (строки KEY=VALUE), смонтированным файлом /secrets/rr-env/env. Значения нигде не печатаются.
@@ -62,6 +63,36 @@ def bot():
     return step("команды ботов", ["-c", "import notifier; print('обработано:', notifier.process_all_channels())"])
 
 
+def tick():
+    """Автосбор по времени из дашборда (radar_settings), как раньше делал cron collect.yml каждые 30 минут,
+    но без подъёма 10 задач впустую: проверка — одна маленькая задача, сбор — только когда пора."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    import psycopg2
+    import gcp_run
+    tz = ZoneInfo(os.environ["RADAR_TZ"])
+    with psycopg2.connect(os.environ["DATABASE_URL"]) as c, c.cursor() as cur:
+        cur.execute("SELECT key, value FROM radar_settings WHERE key IN ('auto_enabled','auto_time')")
+        cfg = dict(cur.fetchall())
+        # последний прогон любого статуса: «уже собирали сегодня» или «идёт прямо сейчас»
+        cur.execute("SELECT started_at, status FROM collection_runs ORDER BY started_at DESC LIMIT 1")
+        last = cur.fetchone()
+    if str(cfg.get("auto_enabled", "0")) != "1":
+        print("автосбор выключен в настройках"); return 0
+    now = datetime.now(tz)
+    if now.strftime("%H:%M") < str(cfg.get("auto_time", "13:00")):
+        print("ещё не время"); return 0
+    if last and last[0] and last[0].astimezone(tz).date() == now.date():
+        if last[1] == "done":
+            print("сегодня уже собирали"); return 0
+        # «running» младше 2 часов — сбор идёт; старше — прогон оборвался, можно запускать заново
+        if last[1] == "running" and (now - last[0].astimezone(tz)).total_seconds() < 7200:
+            print("идёт сбор"); return 0
+    ok, msg = gcp_run.run_collect(scope="all", force=True)
+    print(msg)
+    return 0 if ok else 1
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "collect"
-    sys.exit({"collect": collect, "finish": finish, "bot": bot}[mode]())
+    sys.exit({"collect": collect, "finish": finish, "bot": bot, "tick": tick}[mode]())

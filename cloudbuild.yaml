@@ -1,5 +1,6 @@
-# Выкат Rating Radar в Cloud Run (задания, без сервиса). Триггер Cloud Build `rr-main` на push в main.
+# Выкат Rating Radar в Cloud Run: задания сбора и сервис-дашборд `rating-radar` (Streamlit). Триггер Cloud Build `rr-main` на push в main.
 # Образ — Artifact Registry `scorecard` (общий с PPC Scorecard), учётка — scorecard-run@ (данные общие, база Cloud SQL `listings`).
+# Вход в дашборд — Google-аккаунт (секция [auth] в секрете rr-streamlit-secrets = файл secrets.toml).
 # Задания выкатом не запускаются — их запускает Cloud Scheduler (расписания — docs в репо скоркарда, deploy-gcp.md).
 substitutions:
   _REGION: europe-west1
@@ -18,7 +19,7 @@ steps:
   - id: smoke
     name: gcr.io/cloud-builders/docker
     entrypoint: bash
-    args: [-c, "docker run --rm ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/rating-radar:$COMMIT_SHA python -c \"import ast,sys; [ast.parse(open(f).read()) for f in ['cloudrun.py','radar_scheduled.py','collector.py','notifier.py','forecast.py','comp_report.py']]; print('ok')\""]
+    args: [-c, "docker run --rm ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/rating-radar:$COMMIT_SHA python -c \"import ast,sys; [ast.parse(open(f).read()) for f in ['app.py','gcp_run.py','cloudrun.py','radar_scheduled.py','collector.py','notifier.py','forecast.py','comp_report.py']]; print('ok')\""]
 
   - id: push
     name: gcr.io/cloud-builders/docker
@@ -44,3 +45,24 @@ steps:
         deploy rr-collect 10 2h  collect
         deploy rr-finish  1  30m finish
         deploy rr-bot     1  5m  bot
+        deploy rr-tick    1  5m  tick
+
+  - id: deploy-dashboard
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        # Streamlit держит websocket: нужна привязка сессии и долгий таймаут запроса.
+        # min-instances=1 — чтобы страница открывалась сразу, без «пробуждения».
+        gcloud run deploy rating-radar \
+          --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/rating-radar:$COMMIT_SHA \
+          --region=${_REGION} --service-account=${_RUNTIME_SA} \
+          --command=streamlit \
+          --args="run,app.py,--server.port=8080,--server.address=0.0.0.0,--server.headless=true" \
+          --port=8080 --cpu=1 --memory=2Gi --min-instances=1 --max-instances=2 \
+          --session-affinity --timeout=3600 --cpu-boost \
+          --labels=app=rating-radar,commit=$SHORT_SHA \
+          --set-cloudsql-instances=${_SQL_INSTANCE} \
+          --set-secrets=DATABASE_URL=rr-database-url:latest,SCRAPINGDOG_API_KEY=SCRAPINGDOG_API_KEY:latest,/secrets/rr-env/env=rr-env:latest,/home/app/.streamlit/secrets.toml=rr-streamlit-secrets:latest
