@@ -22,6 +22,9 @@ from sklearn.linear_model import LinearRegression
 # Секреты: .env локально, st.secrets в Streamlit Cloud. Прокидываем в os.environ
 # ДО импорта collector/notifier — они читают переменные на уровне модуля.
 load_dotenv()
+# Cloud Run: токены ботов — тем же секретом rr-env, что у заданий (файл), без копии в secrets.toml
+if os.path.exists(os.environ.get("RR_ENV_FILE", "/secrets/rr-env/env")):
+    load_dotenv(os.environ.get("RR_ENV_FILE", "/secrets/rr-env/env"), override=False)
 for _k in ("DATABASE_URL", "SCRAPINGDOG_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN_CHILD",
            "TELEGRAM_BOT_TOKEN_COMP", "ANTHROPIC_API_KEY", "GITHUB_TOKEN", "GITHUB_REPO",
            "TELEGRAM_BOT_TOKEN_US", "TELEGRAM_BOT_TOKEN_CA", "TELEGRAM_BOT_TOKEN_DE",
@@ -993,8 +996,21 @@ GH_REPO = os.environ.get("GITHUB_REPO", "maximumstores/merino-rating-radar")
 BROWSER_RUN_LIMIT = int(os.environ.get("BROWSER_RUN_LIMIT", "80"))
 
 
+ON_CLOUDRUN = os.environ.get("RUNNER") == "cloudrun"
+RUN_WHERE = "в Google Cloud" if ON_CLOUDRUN else "на серверах GitHub"
+
+
+def dispatch_cloudrun_job(force=True, scope="all"):
+    """Запускает задание сбора rr-collect в Cloud Run (10 задач) с нужным срезом. Возвращает (ok, сообщение)."""
+    _log_action("Запуск сбора (Cloud Run)", 1, scope)
+    import gcp_run
+    return gcp_run.run_collect(scope=scope, force=force)
+
+
 def dispatch_github_run(force=True, workflow="collect.yml", scope="all"):
-    """Запускает сбор в GitHub Actions. Возвращает (ok, сообщение)."""
+    """Запускает сбор в GitHub Actions (в Cloud Run — задание rr-collect). Возвращает (ok, сообщение)."""
+    if ON_CLOUDRUN:
+        return dispatch_cloudrun_job(force=force, scope=scope)
     _log_action("Запуск сбора (GitHub)", 1, scope)
     token = os.environ.get("GITHUB_TOKEN", "")
     if not token:
@@ -1017,15 +1033,17 @@ def dispatch_github_run(force=True, workflow="collect.yml", scope="all"):
         return False, str(e)
 
 
-def actions_button(key, label="🚀 Запустить сбор в GitHub Actions", scope="all", ptype="primary"):
+def actions_button(key, label=None, scope="all", ptype="primary"):
+    label = label or f"🚀 Запустить сбор {RUN_WHERE}"
     if st.button(label, key=key, type=ptype, width="stretch",
-                 help="Сбор пойдёт на серверах GitHub в 10 параллельных потоков. "
+                 help=f"Сбор пойдёт {RUN_WHERE} в 10 параллельных потоков. "
                       "Вкладку можно закрыть, отчёты придут в Telegram."):
         ok, msg = dispatch_github_run(scope=scope)
         if ok:
             st.success(f"{msg}. Идёт 5–10 минут, потом придут отчёты в Telegram. "
                        "Данные в дашборде появятся после «🔄 Обновить данные из базы».")
-            st.markdown(f"[Смотреть ход прогона на GitHub →](https://github.com/{GH_REPO}/actions)")
+            if not ON_CLOUDRUN:
+                st.markdown(f"[Смотреть ход прогона на GitHub →](https://github.com/{GH_REPO}/actions)")
         else:
             st.error(msg)
 
@@ -1039,7 +1057,7 @@ def run_collection(items, label="Прогон"):
 
     if len(items) > BROWSER_RUN_LIMIT:
         st.warning(f"В списке {len(items)} позиций. Сбор в браузере на такой длине часто обрывается — "
-                   f"Streamlit разрывает соединение. Надёжнее запустить в GitHub Actions: "
+                   f"Streamlit разрывает соединение. Надёжнее запустить {RUN_WHERE}: "
                    f"10 параллельных шардов, несколько минут, вкладку можно закрыть.", icon="⚠️")
         actions_button(f"gh_run_{label}_{len(items)}")
         st.caption("Если всё же нужен сбор здесь — он пойдёт ниже, но может не дойти до конца.")
@@ -1226,7 +1244,7 @@ def render_usage_caption():
     if sd:
         parts.append(f"Scrapingdog: использовано **{_fmt_int(sd['used'])}** из {_fmt_int(sd['limit'])} · "
                      f"осталось **{_fmt_int(max(0, sd['limit'] - sd['used']))}**")
-    gh = get_actions_usage()
+    gh = None if ON_CLOUDRUN else get_actions_usage()
     if gh:
         if gh["private"]:
             parts.append(f"GitHub Actions ({gh['month']}): **{_fmt_int(gh['used'])}** из {_fmt_int(gh['limit'])} мин · "
@@ -4815,7 +4833,7 @@ if nav == "⚙️ Сбор и управление":
                     unsafe_allow_html=True)
 
         st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
-        actions_button("gh_run_ops", f"🚀 Собрать всё ({n_all}) — на серверах GitHub")
+        actions_button("gh_run_ops", f"🚀 Собрать всё ({n_all}) — {RUN_WHERE}")
         st.caption("Весь список: 10 параллельных потоков, 5–10 минут. Вкладку можно закрыть — "
                    "отчёты придут в Telegram. Это же происходит само каждый день в заданное ниже время.")
 
@@ -4867,9 +4885,14 @@ if nav == "⚙️ Сбор и управление":
         st.caption(f"Сохранено: {target_daily_time:%H:%M} {tz_short}, "
                    f"автосбор {'включён' if auto_timer_active else 'выключен'} — настройка хранится в базе "
                    "и переживает перезапуск.")
-        st.success("Сбор идёт через GitHub Actions — каждые 30 минут воркер проверяет это время и "
-                   "запускает прогон, когда пора. Вкладку держать открытой не нужно. "
-                   "Логи прогонов: репозиторий → Actions → «Rating Radar — сбор».", icon="✅")
+        if ON_CLOUDRUN:
+            st.success("Сбор идёт в Google Cloud — каждые 30 минут проверка смотрит это время и "
+                       "запускает прогон, когда пора. Вкладку держать открытой не нужно. "
+                       "Логи прогонов: Google Cloud → Cloud Run → Jobs → rr-collect.", icon="✅")
+        else:
+            st.success("Сбор идёт через GitHub Actions — каждые 30 минут воркер проверяет это время и "
+                       "запускает прогон, когда пора. Вкладку держать открытой не нужно. "
+                       "Логи прогонов: репозиторий → Actions → «Rating Radar — сбор».", icon="✅")
 
         if auto_timer_active and tracked:
             now_tz = datetime.datetime.now(ZoneInfo(selected_tz))
