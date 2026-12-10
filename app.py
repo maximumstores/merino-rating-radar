@@ -325,6 +325,14 @@ import time as _time
 from psycopg2 import pool as _pgpool
 
 
+def _log_db_error(where, e):
+    """Ошибки базы не показываем на экране, но пишем в лог (Cloud Run / Streamlit),
+    иначе «История сборов пуста» не отличить от сломанного подключения."""
+    import sys
+    msg = re.sub(r"://[^@\s]+@", "://***@", str(e))[:300]
+    print(f"[db] {where}: {type(e).__name__}: {msg}", file=sys.stderr, flush=True)
+
+
 @st.cache_resource(show_spinner=False)
 def _pg_pool():
     return _pgpool.ThreadedConnectionPool(1, int(os.environ.get("DB_POOL_MAX", "8")),
@@ -396,8 +404,9 @@ def _conn():
         stats["taken"] += 1
         stats["ms"] += (_time.perf_counter() - t0) * 1000
         return _PooledConn(raw, p)
-    except Exception:
+    except Exception as e:
         # пул недоступен — работаем по-старому, но честно считаем
+        _log_db_error("пул соединений", e)
         stats["opened"] += 1
         raw = psycopg2.connect(DATABASE_URL, connect_timeout=15)
         stats["ms"] += (_time.perf_counter() - t0) * 1000
@@ -424,7 +433,8 @@ def get_last_run():
             """, conn)
         conn.close()
         return row.iloc[0] if not row.empty and pd.notnull(row.iloc[0]["started_at"]) else None
-    except Exception:
+    except Exception as e:
+        _log_db_error("последний сбор", e)
         return None
 
 
