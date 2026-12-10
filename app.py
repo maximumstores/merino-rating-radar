@@ -78,8 +78,8 @@ except Exception:
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 
 st.set_page_config(
-    page_title="Rating Radar",
-    page_icon="📡",
+    page_title="Merino Ratings",
+    page_icon="⭐",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -108,6 +108,139 @@ def _user_email():
     return str(getattr(u, "email", "") or "").lower()
 
 
+# Экран входа — в одном стиле с Merino Listings и скоркардом: слева о чём тул и живой пример
+# (вымышленные цифры, подписано «пример»), справа вход. До входа — ни одной настоящей цифры.
+_LOGIN_CSS = """
+<style>
+header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stSidebar"],
+[data-testid="collapsedControl"], footer { display: none !important; }
+.stApp { background: #fff; }
+.block-container, [data-testid="stMainBlockContainer"] { padding: 0 !important; max-width: 100% !important; }
+[data-testid="stAppViewContainer"], [data-testid="stMain"] { padding-top: 0 !important; }
+[data-testid="stVerticalBlock"] { gap: 0 !important; }
+.element-container:has(> .stMarkdown style), [data-testid="stElementContainer"]:has(style) { display: none !important; }
+.mr-hero, .mr-hero * { color: inherit; }
+.mr-hero h1, .mr-hero p, .mr-hero li, .mr-hero span, .mr-hero div { font-family: Inter, system-ui, sans-serif !important; }
+[data-testid="stHorizontalBlock"] { gap: 0 !important; align-items: stretch; }
+[data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
+  display: flex; flex-direction: column; justify-content: center; padding: 40px 48px; min-height: 100vh; }
+.mr-hero { min-height: 100vh; padding: 48px 56px; display: flex; flex-direction: column; justify-content: center; gap: 18px;
+  color: #E5E7EB; font-family: Inter, system-ui, sans-serif;
+  background: radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px) 0 0 / 22px 22px,
+              radial-gradient(120% 90% at 0% 0%, #2B3F7A 0%, #172552 45%, #0B1230 100%); }
+.mr-eyebrow { display: flex; align-items: center; gap: 8px; font: 700 12px Inter, sans-serif; letter-spacing: .12em; color: #F5C451; }
+.mr-eyebrow i { width: 8px; height: 8px; border-radius: 50%; background: #F5C451; box-shadow: 0 0 0 4px rgba(245,196,81,.18); }
+.mr-hero h1 { margin: 0 !important; font: 800 clamp(32px, 4vw, 50px)/1.05 Inter, sans-serif !important; letter-spacing: -.02em; color: #F7F5EE !important; padding: 0 !important; }
+.mr-hero h1 span { color: #F7F5EE !important; }
+.mr-hero h1 span.acc { color: #F5C451 !important; }
+.mr-sub { margin: 0 !important; max-width: 560px; font-size: 17px !important; line-height: 1.5; color: #C7CEE0 !important; }
+.mr-points { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
+.mr-points li { display: flex; gap: 12px; align-items: flex-start; font-size: 14px !important; line-height: 1.45; color: #C7CEE0 !important; margin: 0 !important; }
+.mr-points li span { color: #C7CEE0 !important; }
+.mr-points li b { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 12px;
+  background: rgba(255,255,255,.1); color: #E5E7EB; }
+.mr-points strong { color: #fff !important; }
+.mr-card { margin-top: 10px; max-width: 460px; background: rgba(6,10,30,.55); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 14px; padding: 16px 18px; font-size: 13px; }
+.mr-card-h { display: flex; justify-content: space-between; color: #9AA6C4; font-size: 12px; margin-bottom: 10px; }
+.mr-card-h span { color: #9AA6C4 !important; }
+.mr-card-h b { color: #fff; }
+.mr-row { display: grid; grid-template-columns: minmax(0,1fr) 92px 44px; gap: 10px; align-items: center; padding: 6px 0; color: #E5E7EB;
+  opacity: 0; animation: mr-in .5s cubic-bezier(.2,.7,.2,1) forwards; }
+.mr-row:nth-child(2) { animation-delay: .15s } .mr-row:nth-child(3) { animation-delay: .3s } .mr-row:nth-child(4) { animation-delay: .45s }
+.mr-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #E5E7EB !important; }
+.mr-stars { position: relative; height: 14px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.14) 0 16px, transparent 16px 19px); border-radius: 3px; }
+.mr-stars i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px;
+  background: repeating-linear-gradient(90deg, #F5C451 0 16px, transparent 16px 19px); animation: mr-fill 1.1s .6s cubic-bezier(.2,.7,.2,1) forwards; }
+.mr-row.bad .mr-stars i { background: repeating-linear-gradient(90deg, #F08A7E 0 16px, transparent 16px 19px); }
+.mr-row em { font-style: normal; text-align: right; font-weight: 700; color: #F5C451; }
+.mr-row.bad em { color: #F4A39B; }
+.mr-line { margin-top: 10px; border-top: 1px solid rgba(255,255,255,.1); padding-top: 10px; }
+.mr-line svg { width: 100%; height: 64px; display: block; }
+.mr-line path.l { fill: none; stroke: #F5C451; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 520; stroke-dashoffset: 520;
+  animation: mr-draw 2.4s .9s ease-out forwards; }
+.mr-line path.f { fill: url(#mrg); opacity: 0; animation: mr-fade 1s 2.4s forwards; }
+.mr-line circle { fill: #F08A7E; opacity: 0; animation: mr-pulse 1.8s 3s ease-out infinite; }
+.mr-line-l { display: flex; justify-content: space-between; font-size: 11px; color: #9AA6C4; margin-top: 4px; }
+.mr-line-l span { color: #9AA6C4 !important; }
+@keyframes mr-in { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+@keyframes mr-fill { to { width: var(--w) } }
+@keyframes mr-draw { to { stroke-dashoffset: 0 } }
+@keyframes mr-fade { to { opacity: .35 } }
+@keyframes mr-pulse { 0% { opacity: 1; r: 3 } 80%, 100% { opacity: 0; r: 9 } }
+@media (prefers-reduced-motion: reduce) { .mr-row, .mr-stars i, .mr-line path, .mr-line circle { animation-duration: 1ms !important; animation-delay: 0s !important } }
+.mr-logo { display: flex; flex-direction: column; gap: 2px; margin-bottom: 32px; }
+.mr-logo span { font: 700 9px Inter, sans-serif; letter-spacing: .28em; color: #111827; padding-left: 2px; }
+.mr-box { max-width: 330px; font-family: Inter, system-ui, sans-serif; padding-top: 22vh; }
+.mr-box h2 { margin: 0 0 8px; font: 800 26px Inter, sans-serif; color: #111827; padding: 0; }
+.mr-box p { margin: 0 0 22px !important; color: #4B5563; line-height: 1.5; font-size: 14px; }
+.mr-note { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12px; color: #4B5563; max-width: 330px; }
+.mr-foot { margin-top: 28px; padding-top: 16px; border-top: 1px solid #E5E7EB; font-size: 12px; color: #6B7280; max-width: 330px; }
+[data-testid="stColumn"]:last-child .stButton { max-width: 330px; }
+[data-testid="stColumn"]:last-child .stButton button { min-height: 48px; font-size: 15px; font-weight: 600; border-radius: 8px;
+  background: #fff !important; color: #111827 !important; border: 1px solid #D1D5DB !important; }
+[data-testid="stColumn"]:last-child .stButton button:hover { background: #F9FAFB !important; border-color: #9CA3AF !important; }
+[data-testid="stColumn"]:last-child .stButton button p { font-size: 15px !important; font-weight: 600; color: #111827 !important; }
+@media (max-width: 800px) {
+  .mr-hero { min-height: auto; padding: 32px 16px; }
+  .mr-box { padding-top: 0; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child { min-height: auto; padding: 32px 16px 48px; }
+}
+</style>
+"""
+
+_LOGIN_HERO = """
+<section class="mr-hero">
+  <div class="mr-eyebrow"><i></i>MERINO RATINGS</div>
+  <h1>Рейтинг каждого чайлда<br><span class="acc">под контролем</span></h1>
+  <p class="mr-sub">Рейтинг, оценки и отзывы по каждому цвету и размеру — то, что Amazon прячет под общим рейтингом листинга.</p>
+  <ol class="mr-points">
+    <li><b>1</b><span><strong>Рейтинг по чайлду</strong> — видно, какой вариант тянет листинг вниз</span></li>
+    <li><b>2</b><span><strong>Прогноз и оценки 1–2★ без текста</strong> — падение видно до того, как оно дошло до страницы</span></li>
+    <li><b>3</b><span><strong>Конкуренты и алерты в Telegram</strong> — по странам и товарным группам</span></li>
+  </ol>
+  <div class="mr-card" aria-hidden="true">
+    <div class="mr-card-h"><span>Half Zip 165 · <b>US</b></span><span>пример</span></div>
+    <div>
+      <div class="mr-row"><span>Black · M</span><div class="mr-stars"><i style="--w:92%"></i></div><em>4.6</em></div>
+      <div class="mr-row"><span>Charcoal · L</span><div class="mr-stars"><i style="--w:88%"></i></div><em>4.4</em></div>
+      <div class="mr-row bad"><span>Denim Blue · XXL</span><div class="mr-stars"><i style="--w:72%"></i></div><em>3.6</em></div>
+      <div class="mr-row"><span>Deep Blue · S</span><div class="mr-stars"><i style="--w:90%"></i></div><em>4.5</em></div>
+    </div>
+    <div class="mr-line">
+      <svg viewBox="0 0 400 64" preserveAspectRatio="none">
+        <defs><linearGradient id="mrg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5C451"/><stop offset="1" stop-color="#F5C451" stop-opacity="0"/></linearGradient></defs>
+        <path class="f" d="M0 18 L50 16 L100 20 L150 17 L200 22 L250 26 L300 34 L350 41 L400 46 L400 64 L0 64 Z"/>
+        <path class="l" d="M0 18 L50 16 L100 20 L150 17 L200 22 L250 26 L300 34 L350 41 L400 46"/>
+        <circle cx="400" cy="46" r="3"/>
+      </svg>
+      <div class="mr-line-l"><span>рейтинг Denim Blue · 8 недель</span><span>прогноз ↓</span></div>
+    </div>
+  </div>
+</section>
+"""
+
+
+def _render_login():
+    st.markdown(_LOGIN_CSS, unsafe_allow_html=True)
+    hero, panel = st.columns([1.35, 1])
+    with hero:
+        st.markdown(_LOGIN_HERO, unsafe_allow_html=True)
+    with panel:
+        st.markdown(
+            "<div class='mr-box'><div class='mr-logo'>"
+            "<svg width='88' height='36' viewBox='0 0 88 36' aria-hidden='true'><path d='M4 30 L24 8 L34 19 L44 6 L58 21 L66 13 L84 30' "
+            "fill='none' stroke='#111827' stroke-width='3.2' stroke-linejoin='round' stroke-linecap='round'/></svg>"
+            "<span>MERINO·TECH</span></div><h2>Вход</h2>"
+            "<p>Войди корпоративным Google-аккаунтом, чтобы открыть рейтинги.</p></div>",
+            unsafe_allow_html=True)
+        st.button("Войти через Google", icon=":material/login:", width="stretch", on_click=st.login)
+        st.markdown(
+            f"<div class='mr-note'>🔒 Только аккаунты @{', @'.join(ALLOWED_DOMAINS)}</div>"
+            "<div class='mr-foot'>Maximum Stores · внутренний инструмент</div>",
+            unsafe_allow_html=True)
+
+
 def _login_gate():
     if not _auth_configured():
         st.session_state["auth_email"] = "local"
@@ -115,14 +248,7 @@ def _login_gate():
 
     u = getattr(st, "user", None) or getattr(st, "experimental_user", None)
     if not getattr(u, "is_logged_in", False):
-        st.markdown("<div style='max-width:420px;margin:12vh auto;text-align:center'>"
-                    "<div style='font-size:46px'>📡</div>"
-                    "<h2 style='margin:8px 0 4px'>Rating Radar</h2>"
-                    "<p style='color:#6e6e73;margin:0 0 22px'>Доступ только для сотрудников "
-                    f"{', '.join(ALLOWED_DOMAINS)}</p></div>", unsafe_allow_html=True)
-        _, mid, _ = st.columns([1, 1, 1])
-        mid.button("Войти через Google", type="primary", width="stretch",
-                   on_click=st.login)
+        _render_login()
         st.stop()
 
     email = _user_email()
@@ -1265,10 +1391,13 @@ def render_usage_caption():
         st.caption(" · ".join(parts))
 
 
+# дверь: шапка уже показывает цифры сборов, поэтому вход проверяем до неё
+_login_gate()
+
 # ==================== ШАПКА ====================
 hdr_l, hdr_r = st.columns([3, 2])
 with hdr_l:
-    st.title("📡 Rating Radar")
+    st.title("⭐ Merino Ratings")
     st.markdown("<div class='muted'>Мониторинг качества листингов и аналитика портфеля</div>", unsafe_allow_html=True)
 with hdr_r:
     last_run = get_last_run()
@@ -1358,7 +1487,8 @@ def _bot_poll_state():
     return {"t": 0.0}
 
 
-if NOTIFIER_OK and notifier.BOT_TOKEN:
+if NOTIFIER_OK and notifier.BOT_TOKEN and not ON_CLOUDRUN:
+    # в Google команды ботов разбирает задание rr-bot по расписанию.
     # до 10 запросов к Telegram на каждый клик по разделу тормозили переключение;
     # команды ботов к тому же разбирает bot.yml раз в 10 минут, так что здесь хватает редкого опроса
     _bp = _bot_poll_state()
@@ -1374,8 +1504,6 @@ tracked = list(tracked_kind.keys())
 tracked_by_kind = {k: [a for a, kk in tracked_kind.items() if kk == k] for k in KIND_LABEL}
 asin_market_map = dict(get_asin_markets_map(tuple(tracked)))
 _t_hist = time.time()
-# дверь: дальше идут запросы к базе, поэтому проверяем вход до них
-_login_gate()
 
 # замер скорости. Показываем цифры ПРЕДЫДУЩЕГО прогона: хвост скрипта
 # исполняется не всегда (в прогнозе есть st.stop()), а сайдбар свёрнут.
@@ -5502,7 +5630,7 @@ if nav == "ℹ️ Как это работает":
 <div class="hw">
 
 <h2>Что это</h2>
-<p><b>Rating Radar</b> — мониторинг индивидуальных рейтингов чайлд-ASIN. На основных маркетплейсах рейтинг чайлда скрыт под парентом, поэтому радар снимает его с витрины напрямую и копит историю по дням: рейтинг, число оценок, распределение звёзд, BSR. На этой истории строятся статусы, динамика, детектор бота возвратов и прогноз.</p>
+<p><b>Merino Ratings</b> (раньше Rating Radar) — мониторинг индивидуальных рейтингов чайлд-ASIN. На основных маркетплейсах рейтинг чайлда скрыт под парентом, поэтому радар снимает его с витрины напрямую и копит историю по дням: рейтинг, число оценок, распределение звёзд, BSR. На этой истории строятся статусы, динамика, детектор бота возвратов и прогноз.</p>
 
 <h2>Как идёт сбор</h2>
 <div class="flow">
