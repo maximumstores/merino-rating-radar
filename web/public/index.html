@@ -11,9 +11,9 @@
 <div class="shell">
   <nav class="side" aria-label="Разделы">
     <div class="brand"><i>★</i>Merino Ratings</div>
-    <a href="/" class="on"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span class="nl">Обзор</span></a>
-    <a class="soon" aria-disabled="true"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><span class="nl">Чайлды</span><small>скоро</small></a>
-    <a class="soon" aria-disabled="true"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg><span class="nl">Паренты</span><small>скоро</small></a>
+    <a href="#overview" data-nav="overview" class="on"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span class="nl">Обзор</span></a>
+    <a href="#childs" data-nav="childs"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><span class="nl">Чайлды</span></a>
+    <a href="#parents" data-nav="parents"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg><span class="nl">Паренты</span></a>
     <a class="soon" aria-disabled="true"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="nl">Конкуренты</span><small>скоро</small></a>
     <a class="soon" aria-disabled="true"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg><span class="nl">Динамика по дням</span><small>скоро</small></a>
     <a class="soon" aria-disabled="true"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/></svg><span class="nl">Прогноз</span><small>скоро</small></a>
@@ -26,7 +26,7 @@
     <a href="https://merino-listings.maximumstores.online" target="_blank" rel="noopener"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg><span class="nl">Merino Listings ↗</span></a>
     <div class="me"><span id="me">…</span><a href="/logout" style="padding:0">Выйти</a></div>
   </nav>
-  <main class="main" id="main" tabindex="-1">
+  <main class="main" id="view-overview" tabindex="-1">
     <div class="head">
       <h1>Обзор</h1>
       <span class="sub" id="run">…</span>
@@ -43,6 +43,45 @@
     <details class="how">
       <summary>Как это работает</summary>
       <p>Рейтинг каждого чайлда снимается с витрин amazon.com.be и amazon.nl — там вариации не склеены и видно собственный рейтинг чайлда. Если чайлда там нет, рейтинг считается по его отзывам (только отзывы с текстом) — в колонке «Источник» это видно: <b>BE/NL</b> — свой рейтинг чайлда, <b>отзывы</b> — по отзывам с текстом, <b>стр. US</b> и т.п. — рейтинг со страницы страны, он общий на всё семейство. Цвета как у Amazon: 4.5 и выше — четыре с половиной звезды, 4.3–4.4 — внимание, 4.2 и ниже — на странице уже четыре звезды. Данные обновляет сбор Rating Radar; этот экран их только читает.</p>
+    </details>
+  </main>
+
+  <main class="main" id="view-list" tabindex="-1" hidden>
+    <div class="head">
+      <h1 id="l-title">Чайлды</h1>
+      <span class="sub" id="l-count">…</span>
+      <button type="button" class="btn-ghost" id="l-csv" style="margin-left:auto">Скачать CSV</button>
+    </div>
+    <div class="card filters">
+      <div class="frow">
+        <input type="search" id="l-q" placeholder="ASIN или парент" aria-label="Поиск по ASIN или паренту">
+        <label class="sel">Показать <select id="l-size"><option>50</option><option>100</option><option>300</option></select></label>
+      </div>
+      <div class="frow"><span class="flabel">Страна</span><div class="chips" id="l-markets"></div></div>
+      <div class="frow"><span class="flabel">Статус</span><div class="chips" id="l-status"></div></div>
+    </div>
+    <section class="card">
+      <div class="scroll"><table class="tbl sortable">
+        <thead><tr>
+          <th data-k="asin">ASIN</th><th data-k="market">Страна</th>
+          <th class="num" data-k="rating" title="Рейтинг на последнем сборе">Рейтинг</th>
+          <th class="num" data-k="d7" title="Изменение рейтинга за 7 дней">7 дн</th>
+          <th class="num" data-k="d30" title="Изменение рейтинга за 30 дней">30 дн</th>
+          <th class="num" data-k="new7" title="Новых оценок за 7 дней">+ оценок</th>
+          <th class="num" data-k="bad" title="Доля оценок 1–2★">1–2★</th>
+          <th class="num" data-k="margin" title="Сколько оценок 1★ выдержит до 4.0">Запас</th>
+          <th class="num" data-k="forecast" title="Прогноз рейтинга через 14 дней">Прогноз</th>
+          <th class="num" data-k="reviews">Оценок</th>
+          <th data-k="source" title="Откуда цифра">Источник</th>
+          <th data-k="updated">Сбор</th>
+        </tr></thead>
+        <tbody id="l-rows"></tbody>
+      </table></div>
+      <div class="pager" id="l-pager"></div>
+    </section>
+    <details class="how">
+      <summary>Как это работает</summary>
+      <p>Список всех наших позиций этого вида (конкуренты — отдельно). Фильтры по стране и статусу, поиск по ASIN или паренту, клик по заголовку колонки — сортировка. «7 дн» и «30 дн» — на сколько изменился рейтинг. «+ оценок» — сколько новых оценок пришло за неделю. «Запас» — сколько оценок 1★ листинг выдержит, прежде чем опустится до 4.0. «Источник»: <b>BE/NL</b> — свой рейтинг чайлда, <b>отзывы</b> — по письменным отзывам, <b>стр. US</b> и т.п. — рейтинг страницы страны, он общий на всё семейство.</p>
     </details>
   </main>
 </div>
