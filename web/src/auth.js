@@ -68,6 +68,8 @@ async function callback(req, res) {
   if (!c.email_verified || !domains().includes(email.split('@')[1])) {
     return res.status(403).send(`Доступ только для корпоративной почты (${domains().join(', ')}).`);
   }
+  // журнал входов — та же таблица, что у старого дашборда (раздел «Активность»)
+  require('./db').query('INSERT INTO login_log (email) VALUES ($1)', [email]).catch(() => {});
   res.setHeader('Set-Cookie', [`${COOKIE}=${pack({ email, name: c.name }, process.env.COOKIE_SECRET)}; ${cookieOpts(DAYS * 86400)}`, `mr_state=; ${cookieOpts(0)}`]);
   res.redirect('/');
 }
