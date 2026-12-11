@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Merino Ratings</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="Разделы">
+    <div class="brand"><i>★</i>Merino Ratings</div>
+    <a href="/" class="on">Обзор</a>
+    <a class="soon" aria-disabled="true">Чайлды <small>скоро</small></a>
+    <a class="soon" aria-disabled="true">Паренты <small>скоро</small></a>
+    <a class="soon" aria-disabled="true">Конкуренты <small>скоро</small></a>
+    <a class="soon" aria-disabled="true">Динамика по дням <small>скоро</small></a>
+    <a class="soon" aria-disabled="true">Прогноз <small>скоро</small></a>
+    <a class="soon" aria-disabled="true">Оценки без текста <small>скоро</small></a>
+    <a class="soon" aria-disabled="true">AI-анализ <small>скоро</small></a>
+    <a class="soon" aria-disabled="true">Сбор и управление <small>скоро</small></a>
+    <div class="group">Другие продукты</div>
+    <a href="https://scorecard.maximumstores.online" target="_blank" rel="noopener">PPC Scorecard</a>
+    <a href="https://merino-listings.maximumstores.online" target="_blank" rel="noopener">Merino Listings</a>
+    <div class="me"><span id="me">…</span><a href="/logout" style="padding:0">Выйти</a></div>
+  </nav>
+  <main class="main" id="main" tabindex="-1">
+    <div class="head">
+      <h1>Обзор</h1>
+      <span class="sub" id="run">…</span>
+    </div>
+    <div class="chips" id="markets" role="tablist" aria-label="Страна"></div>
+    <div class="tiles" id="tiles"></div>
+    <section class="card">
+      <div class="card-head"><h2>Проблемные чайлды</h2><span class="sub">ниже 4.5 · сначала те, у кого рейтинг падает за 7 дней</span></div>
+      <div class="scroll"><table class="tbl">
+        <thead><tr><th>Чайлд</th><th>Страна</th><th>Категория</th><th class="num">Рейтинг</th><th class="num">За 7 дней</th><th class="num">Прогноз</th><th class="num">Оценок</th><th>Источник</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </section>
+    <details class="how">
+      <summary>Как это работает</summary>
+      <p>Рейтинг каждого чайлда снимается с витрин amazon.com.be и amazon.nl — там вариации не склеены и видно собственный рейтинг чайлда. Если чайлда там нет, рейтинг считается по его отзывам (только отзывы с текстом) — в колонке «Источник» это видно. Цвета как у Amazon: 4.5 и выше — четыре с половиной звезды, 4.3–4.4 — внимание, 4.2 и ниже — на странице уже четыре звезды. Данные обновляет сбор Rating Radar; этот экран их только читает.</p>
+    </details>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
