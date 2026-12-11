@@ -206,10 +206,10 @@ $('c-sib').addEventListener('click', (e) => { const tr = e.target.closest('tr[da
 $('l-rows').addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin; });
 
 // ---------- Остальные разделы ----------
-const S = { country: 'US', track: null, tk: '', key: null, data: null, market: '', grp: '', q: '', onlyChg: true, page: 0, st: '', dir: '', sort: '', days: 14 };
+const S = { cmode: 'groups', ours: null, country: 'US', track: null, tk: '', key: null, data: null, market: '', grp: '', q: '', onlyChg: true, page: 0, st: '', dir: '', sort: '', days: 14 };
 const SEC = {
   ours: { title: 'Наши товары', how: 'Наши ASIN по странам и товарным группам — тот же состав, что в PPC Scorecard. Он сам подтягивается из Google-таблицы стока страны: чтобы добавить товар в группу, перенести или убрать — правьте таблицу (кнопка «Изменить в таблице»), сайт подхватит сам. Вариации парента показаны под ним. «В сборе» — Rating Radar собирает рейтинг этого ASIN; «+ в сбор» добавляет его в список сбора.' },
-  competitors: { title: 'Конкуренты', how: 'Один список с PPC Scorecard: кого добавили, заменили или убрали здесь — то же самое видно в скоркарде, и наоборот. Добавить: кнопка «+ Добавить конкурента», выберите страну и группу, вставьте ссылки на Amazon. ⇄ — заменить (новый встаёт в ту же группу, старый перестаёт собираться), ✕ — убрать. Группа: нажмите на неё в строке, чтобы перенести конкурента; выберите группу сверху — появится кнопка «Переименовать или перенести группу» для всех её конкурентов; при добавлении можно завести новую группу. Одинаковые группы с разным написанием («Women LS zip» и «Women LS Zip») склеены и названы как в скоркарде. Наши товары добавить нельзя. Цифры по новому конкуренту появятся после следующего сбора Rating Radar. BSR: меньше — лучше, минус за 7 дней — конкурент вырос в продажах.' },
+  competitors: { title: 'Конкуренты', how: 'Вкладка «По группам»: выберите страну и группу — сверху наши товары группы, ниже её конкуренты, плитки сравнивают нашего лучшего с сильнейшим конкурентом (у конкурентов — только с 20+ оценками). «＋ Наш ASIN» и «＋ Конкурент» — вставьте ссылку Amazon или ASIN; добавленное сразу встаёт в сбор, цифры появятся после следующего сбора. ↦ — перенести в другую группу, ⇄ — заменить конкурента, ✕ — убрать (из сбора тоже, история остаётся). «＋ Новая группа» и «Переименовать группу» — прямо здесь. Наши товары сначала взяты из групп PPC Scorecard, дальше правятся здесь. Конкуренты — общий список со скоркардом. Вкладка «Все конкуренты» — все конкуренты списком с фильтрами.' },
   daily: { title: 'Динамика по дням', how: 'Рейтинг каждой нашей позиции на последнем замере дня за выбранный период. Цвет — статус (как у Amazon), жирная клетка с подчёркиванием — рейтинг в этот день изменился. По умолчанию показаны только позиции, у которых рейтинг менялся.' },
   forecast: { title: 'Прогноз', how: 'Прогноз рейтинга на 14 дней по истории сборов (расчёт Rating Radar). «Тренд 30 дн» — на сколько рейтинг меняется за месяц при нынешнем темпе. «До риска» — через сколько дней рейтинг опустится до 4.2, если тренд сохранится. Сверху — те, кому до риска ближе всего. Чем меньше дней истории, тем грубее прогноз.' },
   silent: { title: 'Оценки без текста', how: 'Сравниваем все оценки на витрине с отзывами, у которых есть текст. Разница — оценки без текста: так часто приходят 1–2★ после возвратов. Сверху — у кого за неделю пришло больше всего новых оценок без текста. Если рейтинг падает, а отзывов с текстом не прибавилось — почти наверняка это оно.' },
@@ -266,7 +266,48 @@ const RENDER = {
         <td>${p.tracked ? '<span class="tag">в сборе</span>' : `<a href="#" class="addtrack" data-ta="${esc(p.asin)}" data-tm="${esc(d.country)}" data-tk="${p.kind === 'parent' ? 'parent' : 'child'}">+ в сбор</a>`}</td></tr>`).join(''));
     bindQ('ours'); bindGrp('ours');
   },
-  competitors(d) {
+  competitors(d) { if (S.cmode === 'list') RENDER.compList(d); else RENDER.byGroup(d); },
+  byGroup(d) {
+    const C = S.country || 'US';
+    const ours = (S.ours && S.ours.country === C) ? S.ours.rows : null;
+    if (!ours) { $('s-body').innerHTML = '<div class="empty"><span class="skeleton">загрузка наших товаров</span></div>'; api('/api/groups/ours?country=' + C).then((o) => { S.ours = o; RENDER.byGroup(S.data); }); }
+    const comps = d.rows.filter((r) => r.market === C);
+    const G = new Map(); // norm → {name, ours:[], comps:[]}
+    const put = (r, side) => { if (!r.grp) return; const k = gnorm(r.grp); const g = G.get(k) || G.set(k, { name: r.grp, ours: [], comps: [] }).get(k); if (side === 'ours') g.name = r.grp; g[side].push(r); };
+    for (const r of ours || []) put(r, 'ours');
+    for (const r of comps) put(r, 'comps');
+    const list = [...G.values()].sort((x, y) => (y.ours.length && y.comps.length) - (x.ours.length && x.comps.length) || x.name.localeCompare(y.name));
+    if (!S.grp || !G.has(gnorm(S.grp))) S.grp = list[0]?.name || '';
+    const g = G.get(gnorm(S.grp)) || { name: S.grp, ours: [], comps: [] };
+    const cc = {}; for (const r of d.rows) cc[r.market] = (cc[r.market] || 0) + 1;
+    $('s-filters').hidden = false;
+    $('s-filters').innerHTML = `<div class="frow">${tabsHtml()}<span class="sp"></span><button class="btn" id="g-new">＋ Новая группа</button></div>`
+      + `<div class="frow"><span class="flabel">Страна</span><div class="chips">${['US', 'CA', 'UK', 'DE', 'FR', 'IT', 'ES'].map((c) => `<button class="chip ${c === C ? 'on' : ''}" data-gcn="${c}">${c}<small>${fmt(cc[c] || 0)}</small></button>`).join('')}</div></div>`
+      + `<div class="frow"><span class="flabel">Группа</span><div class="chips">${list.map((x) => `<button class="chip ${x === g ? 'on' : ''}" data-gsel="${esc(x.name)}" title="наших ${x.ours.length} · конкурентов ${x.comps.length}">${esc(x.name)}<small>${x.ours.length}·${x.comps.length}</small></button>`).join('') || '<span class="sub">в этой стране групп пока нет — заведите новую</span>'}</div></div>`;
+    $('s-pager').hidden = true;
+    $('s-sub').textContent = `${C} · групп ${list.length} · цифры у группы: наших·конкурентов`;
+    // Сравнение: наш лучший против сильнейшего (у конкурентов — с 20+ оценками)
+    const solid = g.comps.filter((r) => (r.reviews || 0) >= 20);
+    const best = (xs, k, hi) => xs.filter((x) => x[k] != null).reduce((a, b) => (!a || (hi ? b[k] > a[k] : b[k] < a[k]) ? b : a), null);
+    const cmp = (label, k, hi, f) => { const o = best(g.ours, k, hi); const c = best(solid, k, hi); const lag = o && c && (hi ? o[k] < c[k] : o[k] > c[k]);
+      return `<div class="tile ${lag ? 'warn' : o && c ? 'ok' : ''}"><div class="l">${label}</div><div class="v">${o ? f(o[k]) : '—'} <span class="sub">против ${c ? f(c[k]) : '—'}</span></div><div class="s">${o ? 'наш ' + esc(o.asin) : 'наших с цифрами нет'}${c ? ' · ' + esc(c.brand || c.asin) : ''}</div></div>`; };
+    const ourRow = (p) => `${trA(p)}<td>${asinCell({ ...p, grp: null })}</td><td>${p.kind === 'parent' ? 'парент' : p.parent ? '<span class="sub">вариация</span>' : 'чайлд'}</td>
+      <td class="num">${p.rating != null ? pill(p.status, p.rating) : '<span class="tag">' + (p.tracked ? 'ждёт сбора' : 'не в сборе') + '</span>'}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td><td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td>
+      <td class="acts"><a href="#" class="ic" title="Перенести в другую группу" data-omv="${esc(p.asin)}" data-ok="${esc(p.kind)}">↦</a><a href="#" class="ic" title="Убрать из группы и из сбора" data-odel="${esc(p.asin)}">✕</a></td></tr>`;
+    const price = (v) => { const m = String(v || '').match(/^[^\d]*[\d.,\s]+/); return m ? m[0].trim() : '—'; };
+    const compRow = (p) => `${trA(p)}<td>${asinCell(p)}</td><td title="${esc(p.title || '')}">${esc(p.brand || '—')}</td>
+      <td class="num">${p.collected ? pill(p.status, p.rating) : '<span class="tag">ждёт сбора</span>'}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td><td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td><td title="${esc(p.price || '')}">${esc(price(p.price))}</td>
+      <td class="acts"><a href="#" class="ic" title="Сменить группу" data-ga="${esc(p.asin)}" data-gc="${esc(p.market)}" data-gg="${esc(p.grp || '')}">↦</a><a href="#" class="ic" title="Заменить" data-rep="${esc(p.asin)}" data-cm="${esc(p.market)}" data-cg="${esc(p.grp || '')}">⇄</a><a href="#" class="ic" title="Убрать" data-del="${esc(p.asin)}" data-cm="${esc(p.market)}">✕</a></td></tr>`;
+    if (!list.length && !g.name) { $('s-body').innerHTML = ours ? '<div class="empty">В этой стране групп нет. Нажмите «＋ Новая группа».</div>' : $('s-body').innerHTML; bindGroupTop(C, g); return; }
+    const so = [...g.ours].sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12)); const sc = [...g.comps].sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12));
+    $('s-body').innerHTML = `<div class="tiles">${cmp('Рейтинг', 'rating', true, (v) => r2(v))}${cmp('BSR', 'bsr', false, (v) => '#' + fmt(v))}${cmp('Оценок', 'reviews', true, (v) => fmt(v))}</div>
+      <section class="card"><div class="card-head"><h2>Наши · ${esc(g.name)} · ${g.ours.length}</h2><span class="sp"></span><button class="btn" id="g-ren">Переименовать группу</button><button class="btn primary" id="o-add">＋ Наш ASIN</button></div><div id="o-form"></div>
+        ${ours ? tbl('<th>ASIN</th><th>Тип</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th></th>', so.map(ourRow).join('')) : '<div class="empty"><span class="skeleton">загрузка</span></div>'}</section>
+      <section class="card"><div class="card-head"><h2>Конкуренты · ${g.comps.length}</h2><span class="sp"></span><button class="btn primary" id="c-add2">＋ Конкурент</button></div>
+        ${tbl('<th>ASIN</th><th>Бренд</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th>Цена</th><th></th>', sc.map(compRow).join(''))}</section>`;
+    bindGroupTop(C, g);
+  },
+  compList(d) {
     let rows = d.rows.filter((r) => !S.market || r.market === S.market);
     const g = {}; for (const r of rows) g[r.grp || '—'] = (g[r.grp || '—'] || 0) + 1;
     $('s-filters').hidden = false;
@@ -282,7 +323,7 @@ const RENDER = {
         <td class="num">${p.collected ? pill(p.status, p.rating) : '<span class="tag">ждёт сбора</span>'}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td>
         <td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td><td class="num ${p.bsr7 == null ? '' : p.bsr7 < 0 ? 'up' : p.bsr7 > 0 ? 'down' : ''}">${p.bsr7 == null ? '—' : (p.bsr7 > 0 ? '+' : '') + fmt(p.bsr7)}</td><td title="${esc(p.price || '')}">${esc(price(p.price))}</td>
         <td class="acts"><a href="#" class="ic" title="Заменить на другого конкурента" data-rep="${esc(p.asin)}" data-cm="${esc(p.market)}" data-cg="${esc(p.grp || '')}">⇄</a><a href="#" class="ic" title="Убрать из конкурентов" data-del="${esc(p.asin)}" data-cm="${esc(p.market)}">✕</a></td></tr>`).join(''));
-    bindQ('competitors');
+    bindQ('competitors'); modeTabs();
     const gm = $('g-move'); if (gm) gm.onclick = () => groupForm({ items: rows.map((r) => ({ country: r.market, asin: r.asin })), current: S.grp, countries: [...new Set(rows.map((r) => r.market))] });
     $('c-add').onclick = () => compForm({ country: S.market || 'US', grp: S.grp && S.grp !== '—' ? S.grp : '' });
   },
@@ -426,6 +467,45 @@ async function groupForm({ items, current, countries }) {
   };
   window.scrollTo(0, 0);
 }
+const GTOK = { womens: 'women', woman: 'women', w: 'women', wmn: 'women', mens: 'men', man: 'men', m: 'men', sets: 'set', socks: 'sock', pants: 'pant', gaiters: 'gaiter', zipper: 'zip' };
+const gnorm = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((t) => GTOK[t] || t).join(' ');
+const tabsHtml = () => `<div class="seg"><button class="${S.cmode !== 'list' ? 'on' : ''}" data-cmode="groups">По группам</button><button class="${S.cmode === 'list' ? 'on' : ''}" data-cmode="list">Все конкуренты</button></div>`;
+function modeTabs() { $('s-filters').insertAdjacentHTML('afterbegin', `<div class="frow">${tabsHtml()}</div>`); }
+const post = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'ошибка'); return j; };
+async function reloadGroups() { S.data = await api(URL_OF.competitors); S.ours = await api('/api/groups/ours?country=' + (S.country || 'US')); RENDER.competitors(S.data); }
+function bindGroupTop(C, g) {
+  const nb = $('g-new'); if (nb) nb.onclick = () => ourForm({ C, grp: '', fresh: true });
+  const oa = $('o-add'); if (oa) oa.onclick = () => ourForm({ C, grp: g.name });
+  const ca = $('c-add2'); if (ca) ca.onclick = () => compForm({ country: C, grp: g.name });
+  const rn = $('g-ren');
+  if (rn) rn.onclick = () => {
+    $('o-form').innerHTML = `<div class="cform pad"><div class="frow"><b>Новое название группы</b><input id="rn-n" value="${esc(g.name)}" maxlength="60"><button class="btn primary" id="rn-ok">Сохранить</button><button class="btn" id="rn-x">Отмена</button><span class="sub" id="rn-msg">переименуются и наши, и конкуренты группы; скоркард увидит конкурентов в новой группе</span></div></div>`;
+    $('rn-x').onclick = () => { $('o-form').innerHTML = ''; };
+    $('rn-ok').onclick = async () => {
+      const name = $('rn-n').value.trim(); if (!name) return;
+      try {
+        if (g.ours.length) await post('/api/groups/ours/move', { country: C, grp: name, items: g.ours.filter((r) => !r.parent).map((r) => ({ asin: r.asin, kind: r.kind })) });
+        if (g.comps.length) await post('/api/comp/group', { grp: name, items: g.comps.map((r) => ({ country: r.market, asin: r.asin })) });
+        S.grp = name; await reloadGroups();
+      } catch (e) { $('rn-msg').innerHTML = `<span class="down">${esc(e.message)}</span>`; }
+    };
+  };
+}
+function ourForm({ C, grp, fresh }) {
+  const box = $('o-form') || $('s-top');
+  box.innerHTML = `<div class="cform pad"><div class="frow"><b>${fresh ? 'Новая группа' : 'Добавить наш товар в «' + esc(grp) + '»'}</b>
+    ${fresh ? '<input id="of-g" placeholder="Название группы" maxlength="60">' : ''}
+    <label class="sel">Тип <select id="of-k"><option value="child">чайлд</option><option value="parent">парент</option></select></label></div>
+    <textarea id="of-l" rows="2" placeholder="${fresh ? 'Наши товары группы: ссылки Amazon или ASIN, по одной на строку. Конкурентов добавите следом.' : 'Ссылки на наши товары Amazon или ASIN — по одной на строку'}"></textarea>
+    <div class="frow"><button class="btn primary" id="of-ok">${fresh ? 'Создать группу' : 'Добавить'}</button><button class="btn" id="of-x">Отмена</button><span class="sub" id="of-msg">страна ${C}; товары сразу встанут в сбор, рейтинг появится после следующего сбора</span></div></div>`;
+  $('of-x').onclick = () => { box.innerHTML = ''; };
+  $('of-ok').onclick = async () => {
+    const g2 = fresh ? $('of-g').value.trim() : grp;
+    try { await post('/api/groups/ours/add', { country: C, grp: g2, kind: $('of-k').value, links: $('of-l').value }); S.grp = g2; await reloadGroups(); }
+    catch (e) { $('of-msg').innerHTML = `<span class="down">${esc(e.message).replace(/\n/g, '<br>')}</span>`; }
+  };
+  box.scrollIntoView({ block: 'center' });
+}
 async function compForm({ country, grp, old }) {
   const top = $('s-top');
   const countries = ['US', 'CA', 'UK', 'DE', 'FR', 'IT', 'ES'];
@@ -468,6 +548,9 @@ async function loadSec(key) {
   try { S.data = await api(URL_OF[key] + (key === 'daily' ? '?days=' + S.days : key === 'ours' ? '?country=' + S.country : '')); if (key === 'runs') S.track = await api('/api/track'); RENDER[key](S.data); } catch (e) { $('s-body').innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; $('s-sub').textContent = ''; }
 }
 $('s-filters').addEventListener('click', (e) => {
+  const cm = e.target.closest('[data-cmode]'); if (cm) { S.cmode = cm.dataset.cmode; S.page = 0; RENDER.competitors(S.data); return; }
+  const gcn = e.target.closest('[data-gcn]'); if (gcn) { S.country = gcn.dataset.gcn; S.grp = ''; RENDER.competitors(S.data); return; }
+  const gs = e.target.closest('[data-gsel]'); if (gs) { S.grp = gs.dataset.gsel; RENDER.competitors(S.data); return; }
   const oc = e.target.closest('[data-oc]');
   if (oc) { S.country = oc.dataset.oc; S.grp = ''; S.page = 0; loadSec('ours'); return; }
   const m = e.target.closest('[data-m]'); const g = e.target.closest('[data-g]'); const st = e.target.closest('[data-st]'); const dr = e.target.closest('[data-dir]');
@@ -491,6 +574,22 @@ $('s-body').addEventListener('click', (e) => {
     if (tdel.dataset.sure !== '1') { tdel.dataset.sure = '1'; tdel.textContent = 'убрать?'; tdel.classList.add('down'); return; }
     fetch('/api/track/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ asin: tdel.dataset.tdel }) })
       .then(async () => { S.track = await api('/api/track'); RENDER.runs(S.data); });
+    return;
+  }
+  const om = e.target.closest('[data-omv]');
+  if (om) {
+    e.preventDefault(); const C = S.country || 'US';
+    const names = [...new Set([...(S.ours?.rows || []).map((r) => r.grp), ...S.data.rows.filter((r) => r.market === C).map((r) => r.grp)].filter(Boolean))].sort();
+    $('o-form').innerHTML = `<div class="cform pad"><div class="frow"><b>Перенести ${esc(om.dataset.omv)} в группу</b><select id="om-g">${names.map((n) => `<option ${n === S.grp ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><button class="btn primary" id="om-ok">Перенести</button><button class="btn" id="om-x">Отмена</button></div></div>`;
+    $('om-x').onclick = () => { $('o-form').innerHTML = ''; };
+    $('om-ok').onclick = async () => { await post('/api/groups/ours/move', { country: C, grp: $('om-g').value, items: [{ asin: om.dataset.omv, kind: om.dataset.ok }] }); await reloadGroups(); };
+    return;
+  }
+  const od = e.target.closest('[data-odel]');
+  if (od) {
+    e.preventDefault();
+    if (od.dataset.sure !== '1') { od.dataset.sure = '1'; od.textContent = 'убрать?'; od.classList.add('down'); return; }
+    post('/api/groups/ours/remove', { country: S.country || 'US', asin: od.dataset.odel }).then(reloadGroups);
     return;
   }
   const ge = e.target.closest('[data-ga]'); if (ge) { e.preventDefault(); groupForm({ items: [{ country: ge.dataset.gc, asin: ge.dataset.ga }], current: ge.dataset.gg, countries: [ge.dataset.gc] }); return; }
