@@ -1,8 +1,6 @@
-// Конкуренты: один список с PPC Scorecard.
-// Список = конкуренты Rating Radar (public.competitors) + добавленные в скоркарде/здесь (scorecard.competitors),
-// минус убранные (scorecard.competitors.removed_at). Правка пишет только в scorecard.competitors —
-// ту же таблицу и по тем же правилам, что кнопки в скоркарде, поэтому оба тула показывают одно и то же,
-// а сбор Rating Radar берёт актуальный список (убранные не собирает, новые — со следующего сбора).
+// Конкуренты Merino Ratings — свой список Rating Radar (public.competitors, как в старом Радаре).
+// С PPC Scorecard не смешивается (решение 11.12): у скоркарда свой список scorecard.competitors.
+// Сбор Rating Radar собирает оба списка; правка здесь пишет только в public.competitors.
 const express = require('express');
 const { query } = require('./db');
 const { status } = require('./overview');
@@ -64,31 +62,23 @@ async function ourGroup(country, asin) {
   return rows[0]?.grp || null;
 }
 
-// Группы скоркарда по стране — для выбора при добавлении
+// Группы Merino Ratings по стране (конкуренты + свои наши) — для выбора при добавлении
 router.get('/groups', wrap(async (req, res) => {
   const country = String(req.query.country || '').toUpperCase();
-  if (!(await has('scorecard.config_groups'))) return res.json({ groups: [] });
-  const { rows } = await query(
-    `SELECT grp FROM scorecard.config_groups WHERE country=$1 AND active ORDER BY sort_order, grp`, [country]).catch(() => ({ rows: [] }));
-  const ours = rows.map((r) => r.grp);
-  const extra = (await query(`SELECT DISTINCT grp FROM scorecard.competitors WHERE country=$1 AND removed_at IS NULL AND grp IS NOT NULL`, [country]).catch(() => ({ rows: [] }))).rows
-    .map((r) => r.grp).filter((g) => !ours.some((o) => norm(o) === norm(g)));
-  res.json({ groups: ours, extra: [...new Set(extra)].sort() });
+  const { rows } = await query(`SELECT DISTINCT NULLIF(comp_group, '') AS grp FROM competitors WHERE upper(market) = $1`, [country]);
+  const og = (await query(`SELECT DISTINCT grp FROM public.our_groups WHERE market = $1 AND removed_at IS NULL AND grp IS NOT NULL`, [country]).catch(() => ({ rows: [] }))).rows;
+  const by = new Map();
+  for (const g of rows.concat(og).map((r) => r.grp).filter(Boolean)) if (!by.has(norm(g))) by.set(norm(g), g);
+  res.json({ groups: [...by.values()].sort((x, y) => x.localeCompare(y)), extra: [] });
 }));
 
 // Список с последними цифрами (замер этой страны) и изменением за 7 дней
 router.get('/', wrap(async (_req, res) => {
-  const sc = await has('scorecard.competitors');
   const ci = await has('scorecard.competitor_info');
   const rows = (await query(`
-    WITH sc AS (${sc ? 'SELECT country, asin, grp, brand, note, added_by, removed_at FROM scorecard.competitors' : 'SELECT NULL::text country, NULL::text asin, NULL::text grp, NULL::text brand, NULL::text note, NULL::text added_by, NULL::timestamptz removed_at WHERE false'}),
-    lst AS (
+    WITH lst AS (
       SELECT upper(c.market) AS market, c.asin, NULLIF(c.comp_group, '') AS grp, NULLIF(c.brand, '') AS brand, NULLIF(c.title, '') AS title, 'radar' AS src, NULL::text AS added_by
-      FROM competitors c WHERE c.market <> '' AND NOT EXISTS (SELECT 1 FROM sc WHERE sc.country = upper(c.market) AND sc.asin = c.asin)
-      UNION ALL
-      SELECT sc.country, sc.asin, COALESCE(sc.grp, NULLIF(c.comp_group, '')), COALESCE(NULLIF(sc.brand, ''), NULLIF(c.brand, '')), COALESCE(NULLIF(sc.note, ''), NULLIF(c.title, '')),
-        CASE WHEN c.asin IS NULL THEN 'scorecard' ELSE 'both' END, sc.added_by
-      FROM sc LEFT JOIN competitors c ON upper(c.market) = sc.country AND c.asin = sc.asin WHERE sc.removed_at IS NULL)
+      FROM competitors c WHERE c.market <> '')
     SELECT lst.*, ${ci ? 'ci.brand AS page_brand, ci.title AS page_title, ci.parent_asin AS page_parent,' : ''} m.rating::float AS rating, m.review_count, m.bsr_num, m.price, COALESCE(m.image_url, l.image_url) AS image_url, m.created_at,
       w.rating AS rating_7d, w.review_count AS reviews_7d, w.bsr_num AS bsr_7d
     FROM lst
@@ -98,7 +88,7 @@ router.get('/', wrap(async (_req, res) => {
     LEFT JOIN LATERAL (SELECT x.rating::float AS rating, x.review_count, x.bsr_num FROM asin_metrics x
       WHERE x.asin = lst.asin AND upper(x.source) = lst.market AND x.created_at <= now() - interval '7 days' ORDER BY x.created_at DESC LIMIT 1) w ON true
     ORDER BY 1, 3 NULLS LAST, m.bsr_num NULLS LAST`)).rows;
-  canonGroups(rows, await scGroups());
+  canonGroups(rows, new Map());
   res.json({ rows: rows.map((r) => ({
     asin: r.asin, market: r.market, grp: r.grp, raw_grp: r.raw_grp || null, brand: r.brand || r.page_brand || null, title: r.title || r.page_title || null, parent: r.page_parent && r.page_parent !== r.asin ? r.page_parent : null, img: r.image_url, src: r.src, added_by: r.added_by,
     rating: r.rating, status: status(r.rating), reviews: r.review_count, bsr: r.bsr_num, price: r.price, updated: r.created_at,
@@ -123,15 +113,14 @@ async function add({ country, links, grp, user }) {
   if (!items.length) throw bad('Вставьте ссылку на товар Amazon, например https://www.amazon.com/dp/B0XXXXXXXX');
   for (const x of items) {
     await query(
-      `INSERT INTO scorecard.competitors (country, asin, grp, added_by) VALUES ($1,$2,$3,$4)
-       ON CONFLICT (country, asin) DO UPDATE SET grp = EXCLUDED.grp, removed_at = NULL, removed_by = NULL`, [country, x.asin, grp, user]);
+      `INSERT INTO competitors (asin, market, comp_group, updated_at) VALUES ($1,$2,$3,now())
+       ON CONFLICT (asin, market) DO UPDATE SET comp_group = EXCLUDED.comp_group, updated_at = now()`, [x.asin, country, grp]);
   }
   return items.map((x) => x.asin);
 }
-async function remove({ country, asin, user }) {
-  await query(
-    `INSERT INTO scorecard.competitors (country, asin, added_by, removed_at, removed_by) VALUES ($1,$2,$3,now(),$3)
-     ON CONFLICT (country, asin) DO UPDATE SET removed_at = now(), removed_by = $3`, [String(country).toUpperCase(), asin, user]);
+// Убрать: строка уходит из списка (как в старом Радаре), история замеров остаётся
+async function remove({ country, asin }) {
+  await query(`DELETE FROM competitors WHERE asin = $1 AND upper(market) = $2`, [asin, String(country).toUpperCase()]);
 }
 const bad = (msg) => Object.assign(new Error(msg), { status: 400, public: true });
 const who = (req) => req.user?.email || 'ratings';
@@ -153,7 +142,7 @@ router.post('/replace', express.json(), wrap(async (req, res) => {
   log(req, 'replace'); res.json({ ok: true, added });
 }));
 
-// Сменить группу у конкурентов (один или вся группа): пишем группу в общий список, состав и сбор не меняются
+// Сменить группу у конкурентов (один или вся группа): состав и сбор не меняются
 router.post('/group', express.json(), wrap(async (req, res) => {
   const grp = String(req.body.grp || '').trim();
   if (!grp) throw bad('Укажите группу');
@@ -163,9 +152,7 @@ router.post('/group', express.json(), wrap(async (req, res) => {
     .filter((x) => /^[A-Z]{2}$/.test(x.country) && /^[A-Z0-9]{10}$/.test(x.asin));
   if (!items.length) throw bad('Нет конкурентов для переноса');
   for (const x of items) {
-    await query(
-      `INSERT INTO scorecard.competitors (country, asin, grp, added_by) VALUES ($1,$2,$3,$4)
-       ON CONFLICT (country, asin) DO UPDATE SET grp = EXCLUDED.grp`, [x.country, x.asin, grp, who(req)]);
+    await query(`UPDATE competitors SET comp_group = $3, updated_at = now() WHERE asin = $1 AND upper(market) = $2`, [x.asin, x.country, grp]);
   }
   log(req, 'group'); res.json({ ok: true, n: items.length });
 }));
