@@ -12,6 +12,31 @@ const router = express.Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
 const has = async (name) => Boolean((await query('SELECT to_regclass($1) AS t', [name])).rows[0].t);
 
+// Группа Rating Radar («Men LS», «Women Sets», «Neck gaiters») → группа скоркарда страны («Mens LS», «Women set», «Neck gaiter»).
+// Нет такой в скоркарде — варианты одного названия склеиваются в самое частое написание.
+const TOK = { womens: 'women', woman: 'women', w: 'women', wmn: 'women', mens: 'men', man: 'men', m: 'men', sets: 'set', socks: 'sock', pants: 'pant', gaiters: 'gaiter', zipper: 'zip' };
+const norm = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((t) => TOK[t] || t).join(' ');
+async function scGroups() {
+  const by = new Map();
+  if (await has('scorecard.config_groups')) {
+    const { rows } = await query('SELECT country, grp FROM scorecard.config_groups WHERE active').catch(() => ({ rows: [] }));
+    for (const r of rows) (by.get(r.country) || by.set(r.country, []).get(r.country)).push(r.grp);
+  }
+  return by;
+}
+function canonGroups(rows, by) {
+  const votes = new Map(); // norm → Map(spelling → n)
+  for (const r of rows) if (r.grp) { const k = norm(r.grp); const m = votes.get(k) || votes.set(k, new Map()).get(k); m.set(r.grp, (m.get(r.grp) || 0) + 1); }
+  const best = new Map([...votes].map(([k, m]) => [k, [...m].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0][0]]));
+  for (const r of rows) {
+    if (!r.grp) continue;
+    const k = norm(r.grp);
+    r.raw_grp = r.grp;
+    r.grp = (by.get(r.market) || []).find((g) => norm(g) === k) || best.get(k) || r.grp;
+  }
+  return rows;
+}
+
 const DOMAINS = { com: 'US', ca: 'CA', 'co.uk': 'UK', de: 'DE', fr: 'FR', it: 'IT', es: 'ES', 'com.be': 'BE', nl: 'NL', 'com.mx': 'MX', 'co.jp': 'JP' };
 
 // Ссылки или ASIN (через пробел, запятую, перенос) → [{asin, country}] и ошибки
@@ -45,7 +70,10 @@ router.get('/groups', wrap(async (req, res) => {
   if (!(await has('scorecard.config_groups'))) return res.json({ groups: [] });
   const { rows } = await query(
     `SELECT grp FROM scorecard.config_groups WHERE country=$1 AND active ORDER BY sort_order, grp`, [country]).catch(() => ({ rows: [] }));
-  res.json({ groups: rows.map((r) => r.grp) });
+  const ours = rows.map((r) => r.grp);
+  const extra = (await query(`SELECT DISTINCT grp FROM scorecard.competitors WHERE country=$1 AND removed_at IS NULL AND grp IS NOT NULL`, [country]).catch(() => ({ rows: [] }))).rows
+    .map((r) => r.grp).filter((g) => !ours.some((o) => norm(o) === norm(g)));
+  res.json({ groups: ours, extra: [...new Set(extra)].sort() });
 }));
 
 // Список с последними цифрами (замер этой страны) и изменением за 7 дней
@@ -68,8 +96,9 @@ router.get('/', wrap(async (_req, res) => {
     LEFT JOIN LATERAL (SELECT x.rating::float AS rating, x.review_count, x.bsr_num FROM asin_metrics x
       WHERE x.asin = lst.asin AND upper(x.source) = lst.market AND x.created_at <= now() - interval '7 days' ORDER BY x.created_at DESC LIMIT 1) w ON true
     ORDER BY 1, 3 NULLS LAST, m.bsr_num NULLS LAST`)).rows;
+  canonGroups(rows, await scGroups());
   res.json({ rows: rows.map((r) => ({
-    asin: r.asin, market: r.market, grp: r.grp, brand: r.brand, title: r.title, img: r.image_url, src: r.src, added_by: r.added_by,
+    asin: r.asin, market: r.market, grp: r.grp, raw_grp: r.raw_grp || null, brand: r.brand, title: r.title, img: r.image_url, src: r.src, added_by: r.added_by,
     rating: r.rating, status: status(r.rating), reviews: r.review_count, bsr: r.bsr_num, price: r.price, updated: r.created_at,
     d7: r.rating != null && r.rating_7d != null ? r2(r.rating - r.rating_7d) : null,
     new7: r.review_count != null && r.reviews_7d != null ? r.review_count - r.reviews_7d : null,
@@ -122,4 +151,21 @@ router.post('/replace', express.json(), wrap(async (req, res) => {
   log(req, 'replace'); res.json({ ok: true, added });
 }));
 
-module.exports = { router, parseLinks };
+// Сменить группу у конкурентов (один или вся группа): пишем группу в общий список, состав и сбор не меняются
+router.post('/group', express.json(), wrap(async (req, res) => {
+  const grp = String(req.body.grp || '').trim();
+  if (!grp) throw bad('Укажите группу');
+  if (grp.length > 60) throw bad('Слишком длинное название группы');
+  const items = (Array.isArray(req.body.items) ? req.body.items : []).slice(0, 2000)
+    .map((x) => ({ country: String(x.country || '').toUpperCase(), asin: String(x.asin || '').toUpperCase() }))
+    .filter((x) => /^[A-Z]{2}$/.test(x.country) && /^[A-Z0-9]{10}$/.test(x.asin));
+  if (!items.length) throw bad('Нет конкурентов для переноса');
+  for (const x of items) {
+    await query(
+      `INSERT INTO scorecard.competitors (country, asin, grp, added_by) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (country, asin) DO UPDATE SET grp = EXCLUDED.grp`, [x.country, x.asin, grp, who(req)]);
+  }
+  log(req, 'group'); res.json({ ok: true, n: items.length });
+}));
+
+module.exports = { router, parseLinks, norm, canonGroups };

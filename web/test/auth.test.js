@@ -30,3 +30,11 @@ test('конкуренты: ссылки и ASIN разбираются, стр�
   assert.deepStrictEqual(r.items, [{ asin: 'B0ABCDEF12', country: 'UK' }, { asin: 'B0ZZZZZZZ9', country: 'US' }, { asin: 'B0QQQQQQQ1', country: 'DE' }]);
   assert.strictEqual(r.errors.length, 1);
 });
+
+test('конкуренты: варианты названия группы склеиваются и встают на группу скоркарда', () => {
+  const { canonGroups } = require('../src/comp');
+  const rows = [{ market: 'US', grp: 'Women LS zip' }, { market: 'US', grp: 'Women LS Zip' }, { market: 'US', grp: 'Women LS Zip' },
+    { market: 'US', grp: 'Neck gaiters' }, { market: 'US', grp: 'men sets' }, { market: 'DE', grp: 'men sets' }, { market: 'US', grp: null }];
+  canonGroups(rows, new Map([['US', ['Neck gaiter', 'Men set']]]));
+  assert.deepStrictEqual(rows.map((r) => r.grp), ['Women LS Zip', 'Women LS Zip', 'Women LS Zip', 'Neck gaiter', 'Men set', 'men sets', null]);
+});
