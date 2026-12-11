@@ -144,3 +144,18 @@ details.how p { margin: 8px 0 0; color: var(--muted); line-height: 1.55; max-wid
 .bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; height: 100%; font-size: 10px; color: var(--muted); }
 .bars i { display: block; width: 100%; background: var(--brand); border-radius: 3px 3px 0 0; min-height: 2px; }
 .tag { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--na); color: var(--muted); margin-left: 6px; }
+.cform textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; resize: vertical; }
+.cform .frow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.btn { font: inherit; font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--text); cursor: pointer; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.1); }
+#c-add { margin-left: auto; white-space: nowrap; }
+td.acts { white-space: nowrap; font-size: 12px; text-align: right; }
+td.acts a { color: var(--muted); text-decoration: none; }
+td.acts a:hover { color: var(--accent); text-decoration: underline; }
+.done-note { padding: 12px 16px; border-radius: 10px; margin-bottom: 14px; font-size: 13px; }
+.done-note.ok { background: #EAF6EE; color: #1F6B3A; }
+td.acts { width: 1%; padding-left: 4px; padding-right: 10px; }
+td.acts .ic { display: inline-block; min-width: 22px; padding: 2px 6px; margin-left: 2px; border-radius: 6px; text-align: center; font-size: 13px; }
+td.acts .ic:hover { background: var(--accent-bg); text-decoration: none; }
+td.acts .ic.down { color: #B42318; font-weight: 600; }

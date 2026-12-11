@@ -118,7 +118,14 @@ def build_targets(scope="all"):
     if scope in ("all", "competitor"):
         try:
             with _conn() as c, c.cursor() as cur:
-                cur.execute("SELECT asin, market FROM competitors WHERE market <> ''")
+                # Убранных или заменённых в общем списке (scorecard.competitors.removed_at) не собираем
+                cur.execute("SELECT to_regclass('scorecard.competitors')")
+                if cur.fetchone()[0]:
+                    cur.execute("""SELECT c.asin, c.market FROM competitors c WHERE c.market <> ''
+                                   AND NOT EXISTS (SELECT 1 FROM scorecard.competitors s WHERE s.country = upper(c.market)
+                                                   AND s.asin = c.asin AND s.removed_at IS NOT NULL)""")
+                else:
+                    cur.execute("SELECT asin, market FROM competitors WHERE market <> ''")
                 for a, m in cur.fetchall():
                     COMP_KEYS.add((a, m))
                     if (a, m) not in seen:
