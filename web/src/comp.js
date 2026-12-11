@@ -79,6 +79,7 @@ router.get('/groups', wrap(async (req, res) => {
 // Список с последними цифрами (замер этой страны) и изменением за 7 дней
 router.get('/', wrap(async (_req, res) => {
   const sc = await has('scorecard.competitors');
+  const ci = await has('scorecard.competitor_info');
   const rows = (await query(`
     WITH sc AS (${sc ? 'SELECT country, asin, grp, brand, note, added_by, removed_at FROM scorecard.competitors' : 'SELECT NULL::text country, NULL::text asin, NULL::text grp, NULL::text brand, NULL::text note, NULL::text added_by, NULL::timestamptz removed_at WHERE false'}),
     lst AS (
@@ -88,9 +89,10 @@ router.get('/', wrap(async (_req, res) => {
       SELECT sc.country, sc.asin, COALESCE(sc.grp, NULLIF(c.comp_group, '')), COALESCE(NULLIF(sc.brand, ''), NULLIF(c.brand, '')), COALESCE(NULLIF(sc.note, ''), NULLIF(c.title, '')),
         CASE WHEN c.asin IS NULL THEN 'scorecard' ELSE 'both' END, sc.added_by
       FROM sc LEFT JOIN competitors c ON upper(c.market) = sc.country AND c.asin = sc.asin WHERE sc.removed_at IS NULL)
-    SELECT lst.*, m.rating::float AS rating, m.review_count, m.bsr_num, m.price, COALESCE(m.image_url, l.image_url) AS image_url, m.created_at,
+    SELECT lst.*, ${ci ? 'ci.brand AS page_brand, ci.title AS page_title, ci.parent_asin AS page_parent,' : ''} m.rating::float AS rating, m.review_count, m.bsr_num, m.price, COALESCE(m.image_url, l.image_url) AS image_url, m.created_at,
       w.rating AS rating_7d, w.review_count AS reviews_7d, w.bsr_num AS bsr_7d
     FROM lst
+    ${ci ? 'LEFT JOIN scorecard.competitor_info ci ON ci.country = lst.market AND ci.asin = lst.asin' : ''}
     LEFT JOIN asin_latest l ON l.asin = lst.asin
     LEFT JOIN LATERAL (SELECT * FROM asin_metrics m WHERE m.asin = lst.asin AND upper(m.source) = lst.market ORDER BY m.created_at DESC LIMIT 1) m ON true
     LEFT JOIN LATERAL (SELECT x.rating::float AS rating, x.review_count, x.bsr_num FROM asin_metrics x
@@ -98,7 +100,7 @@ router.get('/', wrap(async (_req, res) => {
     ORDER BY 1, 3 NULLS LAST, m.bsr_num NULLS LAST`)).rows;
   canonGroups(rows, await scGroups());
   res.json({ rows: rows.map((r) => ({
-    asin: r.asin, market: r.market, grp: r.grp, raw_grp: r.raw_grp || null, brand: r.brand, title: r.title, img: r.image_url, src: r.src, added_by: r.added_by,
+    asin: r.asin, market: r.market, grp: r.grp, raw_grp: r.raw_grp || null, brand: r.brand || r.page_brand || null, title: r.title || r.page_title || null, parent: r.page_parent && r.page_parent !== r.asin ? r.page_parent : null, img: r.image_url, src: r.src, added_by: r.added_by,
     rating: r.rating, status: status(r.rating), reviews: r.review_count, bsr: r.bsr_num, price: r.price, updated: r.created_at,
     d7: r.rating != null && r.rating_7d != null ? r2(r.rating - r.rating_7d) : null,
     new7: r.review_count != null && r.reviews_7d != null ? r.review_count - r.reviews_7d : null,
