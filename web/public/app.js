@@ -353,13 +353,20 @@ async function compForm({ country, grp, old }) {
   top.innerHTML = `<section class="card cform"><div class="card-head"><h2>${old ? 'Заменить ' + esc(old) : 'Добавить конкурента'}</h2></div>
     <div class="frow"><label class="sel">Страна <select id="cf-c" ${old ? 'disabled' : ''}>${countries.map((c) => `<option ${c === country ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
     <label class="sel">Группа <select id="cf-g"><option value="">загрузка…</option></select></label></div>
-    <textarea id="cf-l" rows="3" placeholder="Ссылки на товары Amazon или ASIN — по одной на строку"></textarea>
+    <textarea id="cf-l" rows="3" placeholder="Вставьте ссылку на товар Amazon — страна определится сама. Можно несколько, по одной на строку"></textarea>
     <div class="frow"><button class="btn primary" id="cf-ok">${old ? 'Заменить' : 'Добавить'}</button><button class="btn" id="cf-x">Отмена</button><span class="sub" id="cf-msg">${old ? 'новый встанет в ту же группу, старый перестанет собираться' : 'цифры появятся после следующего сбора'}</span></div></section>`;
   const loadG = async () => {
     const c = $('cf-c').value; const { groups } = await api('/api/comp/groups?country=' + c);
     $('cf-g').innerHTML = '<option value="">— выберите группу —</option>' + groups.map((x) => `<option ${x === grp ? 'selected' : ''}>${esc(x)}</option>`).join('');
   };
   $('cf-c').onchange = loadG; await loadG();
+  // Страна — по ссылке: amazon.co.uk → UK и т. д.
+  const DOM2C = { 'com': 'US', 'ca': 'CA', 'co.uk': 'UK', 'de': 'DE', 'fr': 'FR', 'it': 'IT', 'es': 'ES' };
+  $('cf-l').oninput = async () => {
+    const found = [...new Set([...$('cf-l').value.matchAll(/amazon\.([a-z.]+?)\//gi)].map((m) => DOM2C[m[1].toLowerCase()]).filter(Boolean))];
+    if (found.length === 1 && !old && $('cf-c').value !== found[0]) { grp = $('cf-g').value; $('cf-c').value = found[0]; await loadG(); $('cf-msg').textContent = `страна по ссылке: ${found[0]} — выберите группу`; }
+    else if (found.length > 1) $('cf-msg').innerHTML = `<span class="down">ссылки на разные страны (${found.join(', ')}) — добавляйте по одной стране</span>`;
+  };
   $('cf-x').onclick = () => { top.innerHTML = ''; };
   $('cf-ok').onclick = async () => {
     const body = { country: $('cf-c').value, grp: $('cf-g').value, links: $('cf-l').value, asin: old };
