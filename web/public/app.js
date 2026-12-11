@@ -223,7 +223,8 @@ function marketChips(rows) {
   return `<div class="frow"><span class="flabel">Страна</span><div class="chips">${chips([['', 'Все', rows.length]].concat(Object.entries(c).sort((x, y) => y[1] - x[1]).map(([m, n]) => [m, m, n])), S.market, 'm')}</div></div>`;
 }
 const asinCell = (p) => `<div class="who">${p.img ? `<img class="pic" src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="pic"></span>'}<div><a href="${dom(p.market)}/dp/${esc(p.asin)}" target="_blank" rel="noopener" class="mono" title="Открыть на Amazon">${esc(p.asin)} ↗</a>${p.parent && p.parent !== p.asin ? `<div class="mono sub"><a href="#" data-q="${esc(p.parent)}" title="Показать все вариации парента">парент ${esc(p.parent)}</a></div>` : ''}${p.grp && S.key !== 'competitors' ? `<div class="sub">${esc(p.grp)}</div>` : ''}</div></div>`;
-const trA = (p) => `<tr data-asin="${esc(p.asin)}" title="Открыть карточку">`;
+const isOurBrand = (p) => /merino\s*\.?\s*tech/i.test(`${p.brand || ''} ${p.title || ''}`);
+const trA = (p) => `<tr data-asin="${esc(p.asin)}" title="Открыть карточку"${p.our ? ' class="ours"' : ''}>`;
 const pill = (st, v) => `<span class="pill ${st}">${r2(v)}</span>`;
 const qf = (rows) => { const q = S.q.trim().toUpperCase(); return q ? rows.filter((r) => [r.asin, r.parent, r.brand, r.title].some((x) => String(x || '').toUpperCase().includes(q))) : rows; };
 const stf = (rows) => (S.st ? rows.filter((r) => r.status === S.st) : rows);
@@ -287,7 +288,8 @@ const RENDER = {
     $('s-pager').hidden = true;
     $('s-sub').textContent = `${C} · групп ${list.length} · цифры у группы: наших·конкурентов`;
     // Сравнение: наш лучший против сильнейшего (у конкурентов — с 20+ оценками)
-    const solid = g.comps.filter((r) => (r.reviews || 0) >= 20);
+    for (const r of g.comps) r.our = isOurBrand(r);
+    const solid = g.comps.filter((r) => !r.our && (r.reviews || 0) >= 20);
     const best = (xs, k, hi) => xs.filter((x) => x[k] != null).reduce((a, b) => (!a || (hi ? b[k] > a[k] : b[k] < a[k]) ? b : a), null);
     const cmp = (label, k, hi, f) => { const o = best(g.ours, k, hi); const c = best(solid, k, hi); const lag = o && c && (hi ? o[k] < c[k] : o[k] > c[k]);
       return `<div class="tile ${lag ? 'warn' : o && c ? 'ok' : ''}"><div class="l">${label}</div><div class="v">${o ? f(o[k]) : '—'} <span class="sub">против ${c ? f(c[k]) : '—'}</span></div><div class="s">${o ? 'наш ' + esc(o.asin) : 'наших с цифрами нет'}${c ? ' · ' + esc(c.brand || c.asin) : ''}</div></div>`; };
@@ -299,7 +301,7 @@ const RENDER = {
       <td class="num">${p.collected ? pill(p.status, p.rating) : '<span class="tag">ждёт сбора</span>'}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td><td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td><td title="${esc(p.price || '')}">${esc(price(p.price))}</td>
       <td class="acts"><a href="#" class="ic" title="Сменить группу" data-ga="${esc(p.asin)}" data-gc="${esc(p.market)}" data-gg="${esc(p.grp || '')}">↦</a><a href="#" class="ic" title="Заменить" data-rep="${esc(p.asin)}" data-cm="${esc(p.market)}" data-cg="${esc(p.grp || '')}">⇄</a><a href="#" class="ic" title="Убрать" data-del="${esc(p.asin)}" data-cm="${esc(p.market)}">✕</a></td></tr>`;
     if (!list.length && !g.name) { $('s-body').innerHTML = ours ? '<div class="empty">В этой стране групп нет. Нажмите «＋ Новая группа».</div>' : $('s-body').innerHTML; bindGroupTop(C, g); return; }
-    const so = [...g.ours].sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12)); const sc = [...g.comps].sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12));
+    const so = [...g.ours].sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12)); const sc = [...g.comps].sort((x, y) => (y.our - x.our) || (x.bsr ?? 1e12) - (y.bsr ?? 1e12));
     $('s-body').innerHTML = `<div class="tiles">${cmp('Рейтинг', 'rating', true, (v) => r2(v))}${cmp('BSR', 'bsr', false, (v) => '#' + fmt(v))}${cmp('Оценок', 'reviews', true, (v) => fmt(v))}</div>
       <section class="card"><div class="card-head"><h2>Наши · ${esc(g.name)} · ${g.ours.length}</h2><span class="sp"></span><button class="btn" id="g-ren">Переименовать группу</button><button class="btn primary" id="o-add">＋ Наш ASIN</button></div><div id="o-form"></div>
         ${ours ? tbl('<th>ASIN</th><th>Тип</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th></th>', so.map(ourRow).join('')) : '<div class="empty"><span class="skeleton">загрузка</span></div>'}</section>
@@ -314,6 +316,8 @@ const RENDER = {
     $('s-filters').innerHTML = `<div class="frow"><input type="search" id="s-q" placeholder="ASIN, бренд или название" value="${esc(S.q)}"><button class="btn primary" id="c-add">+ Добавить конкурента</button></div>`
       + marketChips(d.rows) + stChips(rows) + `<div class="frow"><span class="flabel">Группа</span><div class="chips">${chips([['', 'Все', rows.length]].concat(Object.entries(g).sort((x, y) => y[1] - x[1]).map(([k, n]) => [k, k, n])), S.grp, 'g')}</div></div>`;
     rows = stf(qf(rows.filter((r) => !S.grp || (r.grp || '—') === S.grp)));
+    for (const r of rows) r.our = isOurBrand(r);
+    rows.sort((x, y) => (y.our - x.our) || (x.market || '').localeCompare(y.market || '') || (x.grp || '').localeCompare(y.grp || '') || (x.bsr ?? 1e12) - (y.bsr ?? 1e12));
     if (S.grp && S.grp !== '—') $('s-filters').insertAdjacentHTML('beforeend', `<div class="frow"><span class="flabel"></span><button class="btn" id="g-move">Переименовать или перенести группу «${esc(S.grp)}» · ${rows.length}</button></div>`);
     const wait = rows.filter((r) => !r.collected).length;
     $('s-sub').textContent = `${fmt(rows.length)} из ${fmt(d.rows.length)}` + (wait ? ` · ждут первого сбора: ${wait}` : '');
