@@ -549,16 +549,16 @@ async function renderDates(C, g, ours, comps) {
     let prev = null;
     const tds = dates.map((x) => { let v = s[x]; if (metric === 'price') v = pnum(v); const h = cell(metric, v, prev); if (v != null) prev = v; return h; }).join('');
     const title = r.title || rows[r.asin]?.title || '';
-    return `<tr data-asin="${esc(r.asin)}"${r.our || ours.includes(r) ? ' class="ours"' : ''}><td><a class="mono" href="${dom(C)}/dp/${esc(r.asin)}" target="_blank" rel="noopener">${esc(r.asin)}</a></td><td>${esc(r.brand || (ours.includes(r) ? 'Merino.tech' : '—'))}</td><td class="sub ttl" title="${esc(title)}">${esc(title)}</td>${tds}</tr>`;
+    return `<tr data-asin="${esc(r.asin)}"${r.our || ours.includes(r) ? ' class="ours"' : ''}><td><a class="mono" href="${dom(C)}/dp/${esc(r.asin)}" target="_blank" rel="noopener">${esc(r.asin)}</a></td><td class="${ours.includes(r) ? 'ourb' : ''}">${esc(r.brand || (ours.includes(r) ? 'Merino.tech' : '—'))}</td><td>${C}</td><td class="sub ttl" title="${esc(title)}">${esc(title)}</td>${tds}</tr>`;
   };
-  const head = `<tr><th>ASIN</th><th>Бренд</th><th>Название</th>${dd.map((x) => `<th class="c">${x}</th>`).join('')}</tr>`;
-  const block = (label, metric) => `<tr class="blk"><td colspan="${3 + dates.length}">${label}</td></tr>`
+  const head = `<tr><th>ASIN</th><th>Бренд</th><th>Стр.</th><th>Название</th>${dd.map((x) => `<th class="c">${x}</th>`).join('')}</tr>`;
+  const block = (label, metric) => `<tr class="blk"><td colspan="${4 + dates.length}">${label}</td></tr>`
     + ours.map((r) => line(r, metric)).join('')
-    + (comps.length ? `<tr class="sep"><td colspan="${3 + dates.length}">— конкуренты —</td></tr>` + comps.map((r) => line(r, metric)).join('') : '');
+    + (comps.length ? `<tr class="sep"><td colspan="${4 + dates.length}">— конкуренты —</td></tr>` + comps.map((r) => line(r, metric)).join('') : '');
   $('s-body').innerHTML = `<section class="card"><div class="card-head"><h2>${esc(g.name)} · ${C} · ${all.length} ASIN</h2>${viewRadio()}<span class="sp"></span>
       <label class="sel">Дней <select id="gd-days">${[8, 14, 30].map((n) => `<option ${n === (S.gdays || 8) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <button class="btn" id="g-ren">Переименовать группу</button><button class="btn" id="o-add">＋ Наш ASIN</button><button class="btn primary" id="c-add2">＋ Конкурент</button></div><div id="o-form"></div>
-    <div class="tblwrap"><table class="tbl sheet"><thead>${head}</thead><tbody>${block('BSR', 'bsr')}${block('Оценки', 'reviews')}${block('Рейтинг', 'rating')}${block('Цена', 'price')}</tbody></table></div>
+    <div class="tblwrap"><table class="tbl sheet"><thead>${head}</thead><tbody><tr class="ghead"><td colspan="${4 + dates.length}">▸ ${esc(g.name)} <span>· ${C} · ${all.length} ASIN</span></td></tr>${block('BSR', 'bsr')}${block('Оценки', 'reviews')}${block('Рейтинг', 'rating')}${block('Цена', 'price')}</tbody></table></div>
     <div class="sub pad legend">BSR: зелёный — позиция выросла (номер меньше), красный — просела, яркий — сдвиг больше 15%. Оценки: зелёный — прибавились. Рейтинг: по логике Amazon (≥4.5 зелёный, 4.3–4.4 жёлтый, ≤4.2 красный). Цена: красный — снизили цену (яркий — больше 10%), зелёный — подняли. Голубым — наши позиции, они наверху группы.</div></section>`;
   $('gd-days').onchange = (e) => { S.gdays = Number(e.target.value); S.dd = null; RENDER.competitors(S.data); };
   bindGroupTop(C, g);

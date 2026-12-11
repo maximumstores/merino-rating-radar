@@ -198,3 +198,8 @@ a.fold { color: inherit; text-decoration: none; } a.fold:hover { color: var(--ac
 .vradio label i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #C9CFD8; box-sizing: border-box; background: #fff; }
 .vradio label.on { color: var(--text); font-weight: 600; }
 .vradio label.on i { border: 5px solid #D14343; }
+table.sheet tr.ghead td { background: #1E1F22; color: #fff; font-weight: 700; padding: 10px 14px; }
+table.sheet tr.ghead td span { color: #9AA0A6; font-weight: 500; }
+table.sheet td.ourb { color: var(--accent); font-weight: 600; }
+table.sheet tr.ours td a.mono { color: var(--accent); font-weight: 700; }
+table.sheet td.c { font-size: 13px; }
