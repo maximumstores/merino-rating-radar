@@ -30,13 +30,30 @@ router.get('/competitors', wrap(async (_req, res) => {
   })) });
 }));
 
+
+// Товарные группы — из конфига скоркарда (scorecard.config_asins): ASIN или его парент → группа по стране.
+// Нет доступа или таблицы — группы пустые, разделы работают без них.
+let GRP = { at: 0, map: new Map() };
+async function groups() {
+  if (Date.now() - GRP.at < 10 * 60 * 1000) return GRP.map;
+  const map = new Map();
+  try {
+    const { rows } = await query(`SELECT DISTINCT ON (country, asin) country, asin, grp FROM scorecard.config_asins
+      WHERE valid_from <= current_date AND (valid_to IS NULL OR valid_to >= current_date) ORDER BY country, asin, valid_from DESC`);
+    for (const r of rows) map.set(`${r.country}|${r.asin}`, r.grp);
+  } catch (e) { /* нет схемы scorecard */ }
+  GRP = { at: Date.now(), map };
+  return map;
+}
+const withGrp = async (rows) => { const g = await groups(); for (const r of rows) r.grp = g.get(`${r.market}|${r.asin}`) || (r.parent && g.get(`${r.market}|${r.parent}`)) || null; return rows; };
+
 // Динамика по дням: рейтинг на последнем замере каждого дня за N дней, по нашим позициям
 router.get('/daily', wrap(async (req, res) => {
   const days = Math.min(Math.max(Number(req.query.days) || 14, 7), 45);
   const rows = (await query(`
-    SELECT x.asin, x.market, x.parent, x.d, x.rating FROM (
+    SELECT x.asin, x.market, x.parent, x.img, x.d, x.rating FROM (
       SELECT DISTINCT ON (m.asin, to_char(m.created_at AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD'))
-        m.asin, ${MARKET} AS market, d.parent_asin AS parent,
+        m.asin, ${MARKET} AS market, d.parent_asin AS parent, l.image_url AS img,
         to_char(m.created_at AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD') AS d, m.rating::float AS rating
       FROM asin_metrics m JOIN asin_latest l ON l.asin = m.asin LEFT JOIN asin_dictionary d ON d.asin = m.asin
       WHERE ${OURS} AND m.rating IS NOT NULL AND m.created_at >= now() - ($1 || ' days')::interval
@@ -44,10 +61,10 @@ router.get('/daily', wrap(async (req, res) => {
   const dates = [...new Set(rows.map((r) => r.d))].sort();
   const by = new Map();
   for (const r of rows) {
-    const a = by.get(r.asin) || { asin: r.asin, market: r.market, parent: r.parent, v: {} };
+    const a = by.get(r.asin) || { asin: r.asin, market: r.market, parent: r.parent, img: r.img, v: {} };
     a.v[r.d] = r.rating; by.set(r.asin, a);
   }
-  res.json({ dates, rows: [...by.values()] });
+  res.json({ dates, rows: await withGrp([...by.values()]) });
 }));
 
 // Прогноз: расчёт Rating Radar (asin_forecast), сначала те, кому ближе всего до риска
@@ -56,14 +73,14 @@ router.get('/forecast', wrap(async (_req, res) => {
     SELECT f.asin, to_jsonb(f) AS f, ${MARKET} AS market, d.parent_asin, l.image_url, l.source
     FROM asin_forecast f JOIN asin_latest l ON l.asin = f.asin LEFT JOIN asin_dictionary d ON d.asin = f.asin
     WHERE ${OURS}`)).rows;
-  res.json({ rows: rows.map((r) => {
+  res.json({ rows: await withGrp(rows.map((r) => {
     const f = r.f || {};
     return { asin: r.asin, market: r.market, parent: r.parent_asin, img: r.image_url, source: r.source,
       rating: r2(f.rating_now), status: status(f.rating_now), forecast: r2(f.forecast), fstatus: status(f.forecast),
-      lo: r2(f.forecast_lo), hi: r2(f.forecast_hi), slope30: f.slope_30d != null ? r2(f.slope_30d * 30) : null,
+      lo: r2(f.forecast_lo), hi: r2(f.forecast_hi), slope30: f.slope_30d != null ? r2(f.slope_30d) : null,
       days_to_risk: f.days_to_risk != null ? Math.round(f.days_to_risk) : null, days: f.days_with_data ?? null, reviews: f.reviews ?? null,
       computed: f.computed_at || null };
-  }).sort((a, b) => (a.days_to_risk ?? 1e9) - (b.days_to_risk ?? 1e9) || (a.forecast ?? 9) - (b.forecast ?? 9)) });
+  }).sort((a, b) => (a.days_to_risk ?? 1e9) - (b.days_to_risk ?? 1e9) || (a.forecast ?? 9) - (b.forecast ?? 9))) });
 }));
 
 // Оценки без текста: всего оценок против отзывов с текстом; рост за 7 дней
@@ -73,17 +90,17 @@ router.get('/silent', wrap(async (_req, res) => {
                   WHERE ratings_total IS NOT NULL ORDER BY asin, created_at DESC),
          prev AS (SELECT DISTINCT ON (asin) asin, ratings_total, reviews_with_text FROM review_counts
                   WHERE ratings_total IS NOT NULL AND created_at <= now() - interval '7 days' ORDER BY asin, created_at DESC)
-    SELECT last.*, prev.ratings_total AS rt7, prev.reviews_with_text AS rw7, l.rating::float AS rating, d.parent_asin
+    SELECT last.*, prev.ratings_total AS rt7, prev.reviews_with_text AS rw7, l.rating::float AS rating, l.image_url, d.parent_asin
     FROM last LEFT JOIN prev USING (asin) LEFT JOIN asin_latest l ON l.asin = last.asin LEFT JOIN asin_dictionary d ON d.asin = last.asin
     WHERE last.asin NOT IN (SELECT asin FROM competitors WHERE asin IS NOT NULL)`)).rows;
-  res.json({ rows: rows.map((r) => {
+  res.json({ rows: await withGrp(rows.map((r) => {
     const silent = r.ratings_total != null && r.reviews_with_text != null ? Math.max(0, r.ratings_total - r.reviews_with_text) : null;
     const newAll = r.rt7 != null ? r.ratings_total - r.rt7 : null;
     const newText = r.rw7 != null && r.reviews_with_text != null ? r.reviews_with_text - r.rw7 : null;
-    return { asin: r.asin, market: (r.market || '—').toUpperCase(), parent: r.parent_asin, rating: r2(r.rating), status: status(r.rating),
+    return { asin: r.asin, market: (r.market || '—').toUpperCase(), parent: r.parent_asin, img: r.image_url, rating: r2(r.rating), status: status(r.rating),
       total: r.ratings_total, text: r.reviews_with_text, silent, silent_pct: silent != null && r.ratings_total ? Math.round((silent / r.ratings_total) * 100) : null,
       new7: newAll, new_text7: newText, new_silent7: newAll != null && newText != null ? Math.max(0, newAll - newText) : null, updated: r.created_at };
-  }).sort((a, b) => (b.new_silent7 ?? -1) - (a.new_silent7 ?? -1)) });
+  }).sort((a, b) => (b.new_silent7 ?? -1) - (a.new_silent7 ?? -1))) });
 }));
 
 // Сбор: последние прогоны (шарды одного запуска складываются) и настройки автосбора
