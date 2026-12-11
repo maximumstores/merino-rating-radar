@@ -162,3 +162,8 @@ td.acts .ic.down { color: #B42318; font-weight: 600; }
 .frow.pad, .cform.pad { padding: 0 16px 12px; }
 .card > .frow.pad:first-of-type { padding-top: 4px; }
 a.addtrack { font-size: 12px; font-weight: 600; color: var(--accent); }
+a.grp-edit { color: inherit; text-decoration: none; }
+a.grp-edit .pen { opacity: 0; font-size: 11px; color: var(--muted); }
+tr:hover a.grp-edit .pen { opacity: 1; }
+a.grp-edit:hover { color: var(--accent); }
+#gf-n, #cf-n { font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
