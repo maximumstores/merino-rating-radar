@@ -167,3 +167,13 @@ a.grp-edit .pen { opacity: 0; font-size: 11px; color: var(--muted); }
 tr:hover a.grp-edit .pen { opacity: 1; }
 a.grp-edit:hover { color: var(--accent); }
 #gf-n, #cf-n { font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.seg { display: inline-flex; background: var(--line2); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg button { font: inherit; font-size: 13px; font-weight: 600; border: 0; background: transparent; padding: 6px 14px; border-radius: 7px; color: var(--muted); cursor: pointer; }
+.seg button.on { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.frow .sp, .card-head .sp { flex: 1; }
+.card-head { display: flex; align-items: center; gap: 10px; }
+.tile.warn { border-top: 3px solid #D97706; } .tile.ok { border-top: 3px solid #2F855A; }
+#of-g, #rn-n { font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+#om-g { font: inherit; font-size: 13px; padding: 7px; border-radius: 8px; border: 1px solid var(--line); }
+.tile .v .sub { font-size: 14px; font-weight: 500; }
+.card + .card, .tiles + .card { margin-top: 16px; }
