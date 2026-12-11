@@ -124,3 +124,14 @@ details.how p { margin: 8px 0 0; color: var(--muted); line-height: 1.55; max-wid
 .pager button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
 .pager .sp { margin-left: auto; }
 [hidden] { display: none !important; }
+.c-head { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+.pic.big { width: 88px; height: 88px; border-radius: 10px; border: 1px solid var(--line); display: block; object-fit: contain; background: #fff; }
+.c-grid { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; }
+.c-chart { flex: 2 1 560px; min-width: 0; } .c-stars { flex: 1 1 280px; min-width: 0; }
+.c-svgwrap { padding: 12px 16px 16px; } .c-svgwrap svg { width: 100%; height: auto; display: block; }
+.c-histw { padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
+.hrow { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.hrow b { width: 24px; font-weight: 600; } .hrow .bar { flex: 1; height: 10px; background: var(--line2); border-radius: 5px; overflow: hidden; }
+.hrow .bar i { display: block; height: 100%; background: var(--brand); border-radius: 5px; } .hrow.low .bar i { background: var(--bad); }
+.hrow span { width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.tbl tr.click { cursor: pointer; }

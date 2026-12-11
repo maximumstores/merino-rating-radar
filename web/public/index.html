@@ -84,6 +84,31 @@
       <p>Список всех наших позиций этого вида (конкуренты — отдельно). Фильтры по стране и статусу, поиск по ASIN или паренту, клик по заголовку колонки — сортировка. «7 дн» и «30 дн» — на сколько изменился рейтинг. «+ оценок» — сколько новых оценок пришло за неделю. «Запас» — сколько оценок 1★ листинг выдержит, прежде чем опустится до 4.0. «Источник»: <b>BE/NL</b> — свой рейтинг чайлда, <b>отзывы</b> — по письменным отзывам, <b>стр. US</b> и т.п. — рейтинг страницы страны, он общий на всё семейство.</p>
     </details>
   </main>
+  <main class="main" id="view-card" tabindex="-1" hidden>
+    <a href="#childs" id="c-back" style="font-size:13px">← К списку</a>
+    <div class="c-head">
+      <span class="pic big" id="c-img"></span>
+      <div style="min-width:0;flex:1 1 400px">
+        <h1 id="c-title">…</h1>
+        <div class="sub" id="c-sub"></div>
+      </div>
+    </div>
+    <div class="tiles" id="c-tiles"></div>
+    <div class="c-grid">
+      <section class="card c-chart">
+        <div class="card-head"><h2>Рейтинг за 120 дней</h2><span class="sub" id="c-legend"></span></div>
+        <div id="c-svg" class="c-svgwrap"></div>
+      </section>
+      <section class="card c-stars">
+        <div class="card-head"><h2>Звёзды</h2></div>
+        <div id="c-hist" class="c-histw"></div>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>Другие варианты этого парента</h2><span class="sub">12 с самым низким рейтингом · клик — карточка</span></div>
+      <div class="scroll"><table class="tbl"><thead><tr><th>ASIN</th><th class="num">Рейтинг</th><th class="num">Оценок</th><th>Источник</th></tr></thead><tbody id="c-sib"></tbody></table></div>
+    </section>
+  </main>
 </div>
 <script src="/app.js"></script>
 </body>

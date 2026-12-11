@@ -49,7 +49,40 @@ async function list(kind) {
   }));
 }
 
+async function card(asin) {
+  const a = String(asin || '').toUpperCase().slice(0, 10);
+  const r = (await query(`
+    SELECT l.asin, l.rating::float AS rating, l.review_count, l.histogram_json, l.source, l.image_url, l.bsr, l.bsr_num,
+      l.price, l.list_price, l.coupon, l.discount, l.deal_info, l.note, l.created_at, ${MARKET} AS market,
+      d.parent_asin, COALESCE(NULLIF(d.subcategory, ''), NULLIF(d.category, ''), d.product_type) AS cat, d.brand,
+      f.forecast::float AS forecast, f.days_to_risk::float AS days_to_risk
+    FROM asin_latest l LEFT JOIN asin_dictionary d ON d.asin = l.asin LEFT JOIN asin_forecast f ON f.asin = l.asin
+    WHERE l.asin = $1`, [a])).rows[0];
+  if (!r) return null;
+  // история по дням (последний замер дня), 120 дней
+  const hist = (await query(`
+    SELECT DISTINCT ON (d) d, rating, reviews, bsr FROM (
+      SELECT to_char(created_at AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD') AS d, rating::float AS rating, review_count AS reviews, bsr_num AS bsr, created_at
+      FROM asin_metrics WHERE asin = $1 AND created_at >= now() - interval '120 days') x
+    ORDER BY d, created_at DESC`, [a])).rows;
+  const siblings = r.parent_asin ? (await query(`
+    SELECT l.asin, l.rating::float AS rating, l.review_count, l.source FROM asin_latest l JOIN asin_dictionary d ON d.asin = l.asin
+    WHERE d.parent_asin = $1 AND l.asin <> $2 ORDER BY l.rating NULLS LAST LIMIT 12`, [r.parent_asin, a])).rows : [];
+  return {
+    asin: r.asin, market: r.market, parent: r.parent_asin, cat: r.cat, brand: r.brand, img: r.image_url,
+    rating: r.rating, status: status(r.rating), reviews: r.review_count, hist: r.histogram_json, bad: badShare(r.histogram_json),
+    margin: r.rating != null && r.review_count != null && r.rating > 4 ? Math.floor((r.review_count * (r.rating - 4)) / 3) : null,
+    bsr: r.bsr, bsr_num: r.bsr_num, price: r.price, list_price: r.list_price, coupon: r.coupon, discount: r.discount, deal: r.deal_info,
+    note: r.note, source: r.source, updated: r.created_at,
+    forecast: round2(r.forecast), days_to_risk: r.days_to_risk != null ? Math.round(r.days_to_risk) : null,
+    history: hist, siblings: siblings.map((x) => ({ asin: x.asin, rating: x.rating, status: status(x.rating), reviews: x.review_count, source: x.source })),
+  };
+}
+
 const router = express.Router();
+router.get('/:asin', async (req, res, next) => {
+  try { const c = await card(req.params.asin); return c ? res.json(c) : res.status(404).json({ error: 'нет такого ASIN' }); } catch (e) { next(e); }
+});
 router.get('/', async (req, res, next) => {
   try { res.json({ rows: await list(req.query.kind === 'parent' ? 'parent' : 'child') }); } catch (e) { next(e); }
 });
