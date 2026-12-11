@@ -192,3 +192,4 @@ table.sheet td.ok { background: #9BE08F; } table.sheet td.warn { background: #FB
 table.sheet td.chg { background: #FFF2B3; }
 .legend { padding-top: 10px; line-height: 1.5; }
 a.fold { color: inherit; text-decoration: none; } a.fold:hover { color: var(--accent); }
+.chip.ghost { border-style: dashed; color: var(--muted); background: transparent; }

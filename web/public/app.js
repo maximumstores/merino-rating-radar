@@ -283,7 +283,9 @@ const RENDER = {
       const mine = x.comps.filter((r) => r.our);
       if (mine.length) { const have = new Set(x.ours.map((r) => r.asin)); x.ours = x.ours.concat(mine.filter((r) => !have.has(r.asin)).map((r) => ({ ...r, fromComp: true, kind: 'child' }))); x.comps = x.comps.filter((r) => !r.our); }
     }
+    for (const k of [...G.keys()]) if (/^_+excluded_+$/i.test(G.get(k).name)) G.delete(k);
     const list = [...G.values()].sort((x, y) => (y.ours.length && y.comps.length) - (x.ours.length && x.comps.length) || x.name.localeCompare(y.name));
+    const noComp = list.filter((x) => !x.comps.length);
     if (!S.grp || !G.has(gnorm(S.grp))) S.grp = list[0]?.name || '';
     const g = G.get(gnorm(S.grp)) || { name: S.grp, ours: [], comps: [] };
     const cc = {}; for (const r of d.rows) cc[r.market] = (cc[r.market] || 0) + 1;
@@ -291,7 +293,7 @@ const RENDER = {
     $('s-filters').innerHTML = `<div class="frow">${tabsHtml()}<span class="sp"></span><button class="btn" id="g-new">＋ Новая группа</button></div>`
       + `<div class="frow"><span class="flabel">Страна</span><div class="chips">${['US', 'CA', 'UK', 'DE', 'FR', 'IT', 'ES'].map((c) => `<button class="chip ${c === C ? 'on' : ''}" data-gcn="${c}">${c}<small>${fmt(cc[c] || 0)}</small></button>`).join('')}</div></div>`
       + `<div class="frow"><span class="flabel">Вид</span><div class="seg"><button class="${S.gview !== 'dates' ? 'on' : ''}" data-gview="list">Список позиций</button><button class="${S.gview === 'dates' ? 'on' : ''}" data-gview="dates">По датам (как в шите)</button></div></div>`
-      + `<div class="frow"><span class="flabel">Группа</span><div class="chips">${list.map((x) => `<button class="chip ${x === g ? 'on' : ''}" data-gsel="${esc(x.name)}" title="наших ${x.ours.length} · конкурентов ${x.comps.length}">${esc(x.name)}<small>${x.ours.length}·${x.comps.length}</small></button>`).join('') || '<span class="sub">в этой стране групп пока нет — заведите новую</span>'}</div></div>`;
+      + `<div class="frow"><span class="flabel">Группа</span><div class="chips">${list.filter((x) => S.allGroups || x.comps.length || x === g).map((x) => `<button class="chip ${x === g ? 'on' : ''}" data-gsel="${esc(x.name)}" title="наших ${x.ours.length} · конкурентов ${x.comps.length}">${esc(x.name)}<small>${x.ours.length}·${x.comps.length}</small></button>`).join('') || '<span class="sub">в этой стране групп пока нет — заведите новую</span>'}${noComp.length ? `<button class="chip ghost" data-allg="1">${S.allGroups ? 'скрыть группы без конкурентов' : 'ещё ' + noComp.length + ' групп без конкурентов'}</button>` : ''}</div></div>`;
     $('s-pager').hidden = true;
     $('s-sub').textContent = `${C} · групп ${list.length} · цифры у группы: наших·конкурентов`;
     // Сравнение: наш лучший против сильнейшего (у конкурентов — с 20+ оценками)
@@ -607,6 +609,7 @@ async function loadSec(key) {
 $('s-filters').addEventListener('click', (e) => {
   const cm = e.target.closest('[data-cmode]'); if (cm) { S.cmode = cm.dataset.cmode; S.page = 0; RENDER.competitors(S.data); return; }
   const gcn = e.target.closest('[data-gcn]'); if (gcn) { S.country = gcn.dataset.gcn; S.grp = ''; RENDER.competitors(S.data); return; }
+  const ag = e.target.closest('[data-allg]'); if (ag) { S.allGroups = !S.allGroups; RENDER.competitors(S.data); return; }
   const gv = e.target.closest('[data-gview]'); if (gv) { S.gview = gv.dataset.gview; RENDER.competitors(S.data); return; }
   const gs = e.target.closest('[data-gsel]'); if (gs) { S.grp = gs.dataset.gsel; RENDER.competitors(S.data); return; }
   const oc = e.target.closest('[data-oc]');
