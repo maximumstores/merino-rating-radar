@@ -177,3 +177,6 @@ a.grp-edit:hover { color: var(--accent); }
 #om-g { font: inherit; font-size: 13px; padding: 7px; border-radius: 8px; border: 1px solid var(--line); }
 .tile .v .sub { font-size: 14px; font-weight: 500; }
 .card + .card, .tiles + .card { margin-top: 16px; }
+tr.ours > td { background: #EEF2FB; }
+tr.ours > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+tr.ours:hover > td { background: #E3E9F7; }
