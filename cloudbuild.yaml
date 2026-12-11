@@ -62,7 +62,7 @@ steps:
       - --port=8080
       - --labels=app=merino-ratings,commit=$SHORT_SHA
       - --set-cloudsql-instances=${_SQL_INSTANCE}
-      - --set-env-vars=^;^APP_COMMIT=$SHORT_SHA;BASE_URL=https://${_WEB_HOST};APP_HOSTS=${_WEB_HOST},${_WEB_RUN_HOST};GOOGLE_CLIENT_ID=${_GOOGLE_CLIENT_ID}
+      - --set-env-vars=^;^APP_COMMIT=$SHORT_SHA;BASE_URL=https://${_WEB_HOST};APP_HOSTS=${_WEB_HOST},${_WEB_RUN_HOST};GOOGLE_CLIENT_ID=${_GOOGLE_CLIENT_ID};ADMIN_EMAILS=v.tereshyn@maximumstores.online
       - --set-secrets=DATABASE_URL=rr-database-url:latest,GOOGLE_CLIENT_SECRET=scorecard-google-client-secret:latest,COOKIE_SECRET=scorecard-cookie-secret:latest
 
   - id: deploy-jobs

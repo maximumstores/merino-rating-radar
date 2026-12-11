@@ -3,6 +3,7 @@ const express = require('express');
 const auth = require('./auth');
 const overview = require('./overview');
 const childs = require('./childs');
+const sections = require('./sections');
 const { query } = require('./db');
 
 const app = express();
@@ -34,6 +35,7 @@ app.use((req, res, next) => {
 app.get('/api/me', (req, res) => res.json({ email: req.user.email, name: req.user.name, version: require('../package.json').version }));
 app.use('/api/overview', overview.router);
 app.use('/api/childs', childs.router);
+app.use('/api/s', sections.router);
 app.use(express.static(PUB));
 app.use((err, _req, res, _next) => {
   console.error('[err]', err.code || '', String(err.message || err).replace(/:\/\/[^@\s]+@/g, '://***@').slice(0, 300));

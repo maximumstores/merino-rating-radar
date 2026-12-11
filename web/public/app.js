@@ -205,20 +205,132 @@ $('rows').addEventListener('click', (e) => { if (e.target.closest('a')) return; 
 $('c-sib').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin; });
 $('l-rows').addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin; });
 
+// ---------- Остальные разделы ----------
+const S = { key: null, data: null, market: '', grp: '', q: '', onlyChg: true, page: 0 };
+const SEC = {
+  competitors: { title: 'Конкуренты', how: 'Список конкурентов Rating Radar по странам и товарным группам. Цифры — последний сбор и изменение за 7 дней: рейтинг, новые оценки, BSR (меньше — лучше, минус — конкурент вырос в продажах). Список ведётся в Rating Radar и Merino Listings.' },
+  daily: { title: 'Динамика по дням', how: 'Рейтинг каждой нашей позиции на последнем замере дня за выбранный период. Цвет — статус (как у Amazon), жирная клетка с подчёркиванием — рейтинг в этот день изменился. По умолчанию показаны только позиции, у которых рейтинг менялся.' },
+  forecast: { title: 'Прогноз', how: 'Прогноз рейтинга на 14 дней по истории сборов (расчёт Rating Radar). «Тренд 30 дн» — на сколько рейтинг меняется за месяц при нынешнем темпе. «До риска» — через сколько дней рейтинг опустится до 4.2, если тренд сохранится. Сверху — те, кому до риска ближе всего. Чем меньше дней истории, тем грубее прогноз.' },
+  silent: { title: 'Оценки без текста', how: 'Сравниваем все оценки на витрине с отзывами, у которых есть текст. Разница — оценки без текста: так часто приходят 1–2★ после возвратов. Сверху — у кого за неделю пришло больше всего новых оценок без текста. Если рейтинг падает, а отзывов с текстом не прибавилось — почти наверняка это оно.' },
+  runs: { title: 'Сбор и управление', how: 'История сборов Rating Radar: когда шёл, сколько ASIN проверено и у скольких получен рейтинг. Сбор идёт 10 частями одновременно — они сложены в одну строку. Запуск сбора и правка списка ASIN пока остаются в старом дашборде, сюда переедут следующим шагом.' },
+  activity: { title: 'Активность', how: 'Кто заходил в Merino Ratings и старый дашборд Rating Radar, сколько раз и когда последний. Ниже — люди по дням за 30 дней и какие разделы открывают. Админы отмечены.' },
+};
+const by = (k, dir = 1) => (x, y) => { const a1 = x[k], b1 = y[k]; if (a1 == null && b1 == null) return 0; if (a1 == null) return 1; if (b1 == null) return -1; return (typeof a1 === 'string' ? a1.localeCompare(b1) : a1 - b1) * dir; };
+function chips(list, cur, attr) { return list.map(([v, n, cnt]) => `<button class="chip ${cur === v ? 'on' : ''}" data-${attr}="${esc(v)}">${esc(n)}${cnt != null ? `<small>${fmt(cnt)}</small>` : ''}</button>`).join(''); }
+function marketChips(rows) {
+  const c = {}; for (const r of rows) c[r.market] = (c[r.market] || 0) + 1;
+  return `<div class="frow"><span class="flabel">Страна</span><div class="chips">${chips([['', 'Все', rows.length]].concat(Object.entries(c).sort((x, y) => y[1] - x[1]).map(([m, n]) => [m, m, n])), S.market, 'm')}</div></div>`;
+}
+const asinCell = (p) => `<div class="who">${p.img ? `<img class="pic" src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="pic"></span>'}<div><span class="mono">${esc(p.asin)}</span>${p.parent ? `<div class="mono">парент ${esc(p.parent)}</div>` : ''}</div></div>`;
+const pill = (st, v) => `<span class="pill ${st}">${r2(v)}</span>`;
+const PAGE = 100;
+function paged(rows) {
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE)); if (S.page >= pages) S.page = pages - 1;
+  const pg = $('s-pager'); pg.hidden = pages < 2;
+  pg.innerHTML = `<span>${fmt(S.page * PAGE + 1)}–${fmt(Math.min(rows.length, (S.page + 1) * PAGE))} из ${fmt(rows.length)}</span><span class="sp"></span>` + Array.from({ length: pages }, (_, i) => `<button data-p="${i}" class="${i === S.page ? 'on' : ''}">${i + 1}</button>`).join('');
+  return rows.slice(S.page * PAGE, (S.page + 1) * PAGE);
+}
+function tbl(head, body, cls = '') { return `<table class="tbl ${cls}"><thead><tr>${head}</tr></thead><tbody>${body || '<tr><td colspan="20" class="empty">Нет данных</td></tr>'}</tbody></table>`; }
+
+const RENDER = {
+  competitors(d) {
+    let rows = d.rows.filter((r) => !S.market || r.market === S.market);
+    const g = {}; for (const r of rows) g[r.grp || '—'] = (g[r.grp || '—'] || 0) + 1;
+    $('s-filters').hidden = false;
+    $('s-filters').innerHTML = marketChips(d.rows) + `<div class="frow"><span class="flabel">Группа</span><div class="chips">${chips([['', 'Все', rows.length]].concat(Object.entries(g).sort((x, y) => y[1] - x[1]).map(([k, n]) => [k, k, n])), S.grp, 'g')}</div></div>`;
+    rows = rows.filter((r) => !S.grp || (r.grp || '—') === S.grp);
+    $('s-sub').textContent = `${fmt(rows.length)} из ${fmt(d.rows.length)}`;
+    $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th><th>Группа</th><th>Бренд</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th class="num">BSR за 7 дн</th><th>Цена</th>',
+      paged(rows).map((p) => `<tr><td>${asinCell(p)}</td><td>${esc(p.market)}</td><td>${esc(p.grp || '—')}</td><td title="${esc(p.title || '')}">${esc(p.brand || '—')}</td>
+        <td class="num">${pill(p.status, p.rating)}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td>
+        <td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td><td class="num ${p.bsr7 == null ? '' : p.bsr7 < 0 ? 'up' : p.bsr7 > 0 ? 'down' : ''}">${p.bsr7 == null ? '—' : (p.bsr7 > 0 ? '+' : '') + fmt(p.bsr7)}</td><td>${esc(p.price || '—')}</td></tr>`).join(''));
+  },
+  daily(d) {
+    let rows = d.rows.filter((r) => !S.market || r.market === S.market);
+    const changed = (r) => { const v = d.dates.map((x) => r.v[x]).filter((x) => x != null); return v.some((x, i) => i && x !== v[i - 1]); };
+    if (S.onlyChg) rows = rows.filter(changed);
+    const q = S.q.trim().toUpperCase(); if (q) rows = rows.filter((r) => r.asin.includes(q) || String(r.parent || '').includes(q));
+    $('s-filters').hidden = false;
+    $('s-filters').innerHTML = `<div class="frow"><input type="search" id="s-q" placeholder="ASIN или парент" value="${esc(S.q)}"><label class="sel"><input type="checkbox" id="s-chg" ${S.onlyChg ? 'checked' : ''}> только с изменениями</label></div>` + marketChips(d.rows);
+    $('s-sub').textContent = `${fmt(rows.length)} позиций · ${d.dates.length} дн`;
+    const dd = d.dates.map((x) => x.slice(8, 10) + '.' + x.slice(5, 7));
+    $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th>' + dd.map((x) => `<th class="c">${x}</th>`).join(''),
+      paged(rows).map((r) => { let prev = null; return `<tr><td>${asinCell(r)}</td><td>${esc(r.market)}</td>` + d.dates.map((x) => { const v = r.v[x]; const chg = v != null && prev != null && v !== prev; if (v != null) prev = v; return `<td class="c ${v == null ? '' : status(v)} ${chg ? 'chg' : ''}">${v == null ? '' : v.toFixed(1)}</td>`; }).join('') + '</tr>'; }).join(''), 'heat');
+    const qi = $('s-q'); if (qi) { qi.oninput = (e) => { S.q = e.target.value; S.page = 0; RENDER.daily(S.data); const n = $('s-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }; }
+    const ch = $('s-chg'); if (ch) ch.onchange = (e) => { S.onlyChg = e.target.checked; S.page = 0; RENDER.daily(S.data); };
+  },
+  forecast(d) {
+    const rows = d.rows.filter((r) => !S.market || r.market === S.market);
+    $('s-filters').hidden = false; $('s-filters').innerHTML = marketChips(d.rows);
+    const soon = rows.filter((r) => r.days_to_risk != null && r.days_to_risk <= 30 && r.status !== 'risk').length;
+    $('s-sub').textContent = `${fmt(rows.length)} позиций · уйдут в риск за 30 дней: ${fmt(soon)}`;
+    $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th><th class="num">Сейчас</th><th class="num">Прогноз 14 дн</th><th class="num">Диапазон</th><th class="num">Тренд 30 дн</th><th class="num">До риска</th><th class="num">Дней истории</th>',
+      paged(rows).map((p) => `<tr><td>${asinCell(p)}</td><td>${esc(p.market)}</td><td class="num">${pill(p.status, p.rating)}</td><td class="num">${pill(p.fstatus, p.forecast)}</td>
+        <td class="num sub">${p.lo != null ? r2(p.lo) + '–' + r2(p.hi) : '—'}</td><td class="num ${dcls(p.slope30)}">${signed(p.slope30)}</td>
+        <td class="num ${p.days_to_risk != null && p.days_to_risk <= 30 ? 'down' : ''}">${p.days_to_risk == null ? '—' : p.days_to_risk + ' дн'}</td><td class="num">${p.days ?? '—'}</td></tr>`).join(''));
+  },
+  silent(d) {
+    const rows = d.rows.filter((r) => !S.market || r.market === S.market);
+    $('s-filters').hidden = false; $('s-filters').innerHTML = marketChips(d.rows);
+    const tot = rows.reduce((x, r) => x + (r.new_silent7 || 0), 0);
+    $('s-sub').textContent = `${fmt(rows.length)} позиций · новых оценок без текста за неделю: ${fmt(tot)}`;
+    $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th><th class="num">Рейтинг</th><th class="num">Оценок всего</th><th class="num">С текстом</th><th class="num">Без текста</th><th class="num">+ оценок 7 дн</th><th class="num">+ с текстом</th><th class="num">+ без текста</th>',
+      paged(rows).map((p) => `<tr><td>${asinCell(p)}</td><td>${esc(p.market)}</td><td class="num">${pill(p.status, p.rating)}</td><td class="num">${fmt(p.total)}</td><td class="num">${fmt(p.text)}</td>
+        <td class="num">${fmt(p.silent)}${p.silent_pct != null ? ` <span class="sub">${p.silent_pct}%</span>` : ''}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${p.new_text7 == null ? '—' : fmt(p.new_text7)}</td>
+        <td class="num ${p.new_silent7 > 0 ? 'down' : ''}">${p.new_silent7 == null ? '—' : fmt(p.new_silent7)}</td></tr>`).join(''));
+  },
+  runs(d) {
+    $('s-filters').hidden = true; $('s-pager').hidden = true;
+    const t = Object.fromEntries(d.tracked.map((x) => [x.kind, x.n]));
+    const auto = d.settings.auto_enabled == null ? '—' : ['1', 'true', 'on', 'yes'].includes(String(d.settings.auto_enabled).toLowerCase()) ? `включён, ${esc(d.settings.auto_time || '')} (Киев)` : 'выключен';
+    $('s-sub').textContent = '';
+    $('s-top').innerHTML = `<div class="tiles">${tile('', 'Автосбор', auto, 'время задаётся в дашборде')}${tile('', 'В списке', fmt((t.child || 0) + (t.parent || 0)), `чайлды ${fmt(t.child || 0)} · паренты ${fmt(t.parent || 0)}`)}${d.runs[0] ? tile('', 'Последний сбор', ago(d.runs[0].started_at), `с рейтингом ${fmt(d.runs[0].ok)} из ${fmt(d.runs[0].asins)}`) : ''}</div>`;
+    $('s-body').innerHTML = tbl('<th>Начало (Киев)</th><th>Конец</th><th class="num">Проверено</th><th class="num">С рейтингом</th><th class="num">Доля</th><th class="num">Частей</th><th>Статус</th>',
+      d.runs.map((r) => `<tr><td>${ago(r.started_at)}</td><td class="sub">${ago(r.finished_at)}</td><td class="num">${fmt(r.asins)}</td><td class="num">${fmt(r.ok)}</td><td class="num">${r.asins ? Math.round((r.ok / r.asins) * 100) + '%' : '—'}</td><td class="num">${r.shards}</td><td>${esc(r.status)}</td></tr>`).join(''));
+  },
+  activity(d) {
+    $('s-filters').hidden = true; $('s-pager').hidden = true;
+    const real = d.users.filter((u) => !u.admin);
+    $('s-sub').textContent = `${fmt(real.length)} человек · за 7 дней заходили ${fmt(real.filter((u) => u.logins7).length)}`;
+    const mx = Math.max(1, ...d.days.map((x) => x.people));
+    $('s-top').innerHTML = `<div class="grid2"><section class="card"><div class="card-head"><h2>Людей в день · 30 дней</h2></div><div class="bars">${d.days.map((x) => `<div title="${x.d}: ${x.people}"><span>${x.people}</span><i style="height:${Math.round((x.people / mx) * 80)}px"></i><span>${x.d.slice(8, 10)}</span></div>`).join('') || '<span class="sub">пока нет</span>'}</div></section>
+      <section class="card"><div class="card-head"><h2>Разделы · 30 дней</h2></div>${tbl('<th>Раздел</th><th class="num">Открытий</th><th class="num">Людей</th>', d.sections.map((x) => `<tr><td>${esc(x.section)}</td><td class="num">${fmt(x.views)}</td><td class="num">${fmt(x.people)}</td></tr>`).join(''))}</section></div>`;
+    $('s-body').innerHTML = tbl('<th>Почта</th><th>Последний вход (Киев)</th><th class="num">Входов за 7 дн</th><th class="num">Всего входов</th>',
+      d.users.map((u) => `<tr><td>${esc(u.email)}${u.admin ? '<span class="tag">админ</span>' : ''}</td><td>${ago(u.last_at)}</td><td class="num">${fmt(u.logins7)}</td><td class="num">${fmt(u.logins)}</td></tr>`).join(''));
+  },
+};
+const URL_OF = { competitors: '/api/s/competitors', daily: '/api/s/daily', forecast: '/api/s/forecast', silent: '/api/s/silent', runs: '/api/s/runs', activity: '/api/s/activity' };
+async function loadSec(key) {
+  if (S.key !== key) Object.assign(S, { key, data: null, market: '', grp: '', q: '', page: 0 });
+  $('s-title').textContent = SEC[key].title; $('s-how').textContent = SEC[key].how; $('s-top').innerHTML = ''; $('s-sub').textContent = 'загрузка…';
+  $('s-filters').hidden = true; $('s-pager').hidden = true; $('s-body').innerHTML = '<div class="empty"><span class="skeleton">загрузка данных</span></div>';
+  try { S.data = await api(URL_OF[key]); RENDER[key](S.data); } catch (e) { $('s-body').innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; $('s-sub').textContent = ''; }
+}
+$('s-filters').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-m]'); const g = e.target.closest('[data-g]');
+  if (m) { S.market = m.dataset.m; S.grp = ''; } else if (g) S.grp = g.dataset.g; else return;
+  S.page = 0; RENDER[S.key](S.data);
+});
+$('s-pager').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) { S.page = Number(b.dataset.p); RENDER[S.key](S.data); window.scrollTo(0, 0); } });
+const status = (r) => (r == null ? 'na' : r <= 4.24 ? 'risk' : r < 4.45 ? 'warn' : 'ok');
+
 // ---------- маршрут ----------
 function route() {
   const view = (location.hash || '#overview').slice(1);
   if (view.startsWith('asin/')) {
     document.querySelectorAll('[data-nav]').forEach((x) => x.classList.toggle('on', x.dataset.nav === (L.kind === 'parent' ? 'parents' : 'childs')));
-    $('view-overview').hidden = true; $('view-list').hidden = true; $('view-card').hidden = false;
+    $('view-overview').hidden = true; $('view-list').hidden = true; $('view-sec').hidden = true; $('view-card').hidden = false;
     $('c-back').href = L.kind === 'parent' ? '#parents' : '#childs';
     window.scrollTo(0, 0); loadCard(view.slice(5)); return;
   }
-  const v = ['overview', 'childs', 'parents'].includes(view) ? view : 'overview';
+  const v = ['overview', 'childs', 'parents'].concat(Object.keys(SEC)).includes(view) ? view : 'overview';
   document.querySelectorAll('[data-nav]').forEach((x) => x.classList.toggle('on', x.dataset.nav === v));
+  fetch('/api/s/view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ section: v }) }).catch(() => {});
   $('view-overview').hidden = v !== 'overview';
-  $('view-list').hidden = v === 'overview';
+  $('view-list').hidden = !(v === 'childs' || v === 'parents');
+  $('view-sec').hidden = !SEC[v];
   $('view-card').hidden = true;
+  if (SEC[v]) { loadSec(v); return; }
   if (v === 'overview') loadOverview(); else if (L.kind === (v === 'parents' ? 'parent' : 'child') && L.rows.length) renderList(); else loadList(v === 'parents' ? 'parent' : 'child');
 }
 window.addEventListener('hashchange', route);
