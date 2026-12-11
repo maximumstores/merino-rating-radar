@@ -36,6 +36,7 @@ app.get('/api/me', (req, res) => res.json({ email: req.user.email, name: req.use
 app.use('/api/overview', overview.router);
 app.use('/api/childs', childs.router);
 app.use('/api/comp', require('./comp').router);
+app.use('/api', require('./ours').router);
 app.use('/api/s', sections.router);
 app.use(express.static(PUB));
 app.use((err, _req, res, _next) => {
