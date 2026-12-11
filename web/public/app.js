@@ -206,7 +206,7 @@ $('c-sib').addEventListener('click', (e) => { const tr = e.target.closest('tr[da
 $('l-rows').addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin; });
 
 // ---------- Остальные разделы ----------
-const S = { key: null, data: null, market: '', grp: '', q: '', onlyChg: true, page: 0 };
+const S = { key: null, data: null, market: '', grp: '', q: '', onlyChg: true, page: 0, st: '', dir: '', sort: '', days: 14 };
 const SEC = {
   competitors: { title: 'Конкуренты', how: 'Список конкурентов Rating Radar по странам и товарным группам. Цифры — последний сбор и изменение за 7 дней: рейтинг, новые оценки, BSR (меньше — лучше, минус — конкурент вырос в продажах). Список ведётся в Rating Radar и Merino Listings.' },
   daily: { title: 'Динамика по дням', how: 'Рейтинг каждой нашей позиции на последнем замере дня за выбранный период. Цвет — статус (как у Amazon), жирная клетка с подчёркиванием — рейтинг в этот день изменился. По умолчанию показаны только позиции, у которых рейтинг менялся.' },
@@ -221,8 +221,22 @@ function marketChips(rows) {
   const c = {}; for (const r of rows) c[r.market] = (c[r.market] || 0) + 1;
   return `<div class="frow"><span class="flabel">Страна</span><div class="chips">${chips([['', 'Все', rows.length]].concat(Object.entries(c).sort((x, y) => y[1] - x[1]).map(([m, n]) => [m, m, n])), S.market, 'm')}</div></div>`;
 }
-const asinCell = (p) => `<div class="who">${p.img ? `<img class="pic" src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="pic"></span>'}<div><span class="mono">${esc(p.asin)}</span>${p.parent ? `<div class="mono">парент ${esc(p.parent)}</div>` : ''}</div></div>`;
+const asinCell = (p) => `<div class="who">${p.img ? `<img class="pic" src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="pic"></span>'}<div><a href="${dom(p.market)}/dp/${esc(p.asin)}" target="_blank" rel="noopener" class="mono" title="Открыть на Amazon">${esc(p.asin)} ↗</a>${p.parent && p.parent !== p.asin ? `<div class="mono sub"><a href="#" data-q="${esc(p.parent)}" title="Показать все вариации парента">парент ${esc(p.parent)}</a></div>` : ''}${p.grp && S.key !== 'competitors' ? `<div class="sub">${esc(p.grp)}</div>` : ''}</div></div>`;
+const trA = (p) => `<tr data-asin="${esc(p.asin)}" title="Открыть карточку">`;
 const pill = (st, v) => `<span class="pill ${st}">${r2(v)}</span>`;
+const qf = (rows) => { const q = S.q.trim().toUpperCase(); return q ? rows.filter((r) => [r.asin, r.parent, r.brand, r.title].some((x) => String(x || '').toUpperCase().includes(q))) : rows; };
+const stf = (rows) => (S.st ? rows.filter((r) => r.status === S.st) : rows);
+const searchBox = (ph, base) => `<div class="frow"><input type="search" id="s-q" placeholder="${ph}" value="${esc(S.q)}">${base ? grpSelect(base) : ''}<span class="sub">нажмите на строку — график рейтинга</span></div>`;
+const stChips = (base) => { const c = (s) => base.filter((r) => r.status === s).length; return `<div class="frow"><span class="flabel">Сейчас</span><div class="chips">${chips([['', 'Все', base.length], ['risk', 'Риск ≤4.2', c('risk')], ['warn', 'Внимание 4.3–4.4', c('warn')], ['ok', 'Норма ≥4.5', c('ok')]], S.st || '', 'st')}</div></div>`; };
+function bindQ(key) { const qi = $('s-q'); if (qi) qi.oninput = (e) => { S.q = e.target.value; S.page = 0; RENDER[key](S.data); const n = $('s-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }; }
+const grf = (rows) => (S.grp ? rows.filter((r) => (r.grp || '— без группы') === S.grp) : rows);
+const grpSelect = (base) => {
+  const c = {}; for (const r of base) { const k = r.grp || '— без группы'; c[k] = (c[k] || 0) + 1; }
+  const ks = Object.keys(c).sort((x, y) => (x[0] === '—') - (y[0] === '—') || x.localeCompare(y));
+  if (ks.length < 2 && !S.grp) return '';
+  return `<label class="sel">Группа <select id="s-grp"><option value="">все группы · ${base.length}</option>${ks.map((k) => `<option value="${esc(k)}" ${S.grp === k ? 'selected' : ''}>${esc(k)} · ${c[k]}</option>`).join('')}</select></label>`;
+};
+function bindGrp(key) { const g = $('s-grp'); if (g) g.onchange = (e) => { S.grp = e.target.value; S.page = 0; RENDER[key](S.data); }; }
 const PAGE = 100;
 function paged(rows) {
   const pages = Math.max(1, Math.ceil(rows.length / PAGE)); if (S.page >= pages) S.page = pages - 1;
@@ -237,47 +251,76 @@ const RENDER = {
     let rows = d.rows.filter((r) => !S.market || r.market === S.market);
     const g = {}; for (const r of rows) g[r.grp || '—'] = (g[r.grp || '—'] || 0) + 1;
     $('s-filters').hidden = false;
-    $('s-filters').innerHTML = marketChips(d.rows) + `<div class="frow"><span class="flabel">Группа</span><div class="chips">${chips([['', 'Все', rows.length]].concat(Object.entries(g).sort((x, y) => y[1] - x[1]).map(([k, n]) => [k, k, n])), S.grp, 'g')}</div></div>`;
-    rows = rows.filter((r) => !S.grp || (r.grp || '—') === S.grp);
+    $('s-filters').innerHTML = searchBox('ASIN, бренд или название', null) + marketChips(d.rows) + stChips(rows) + `<div class="frow"><span class="flabel">Группа</span><div class="chips">${chips([['', 'Все', rows.length]].concat(Object.entries(g).sort((x, y) => y[1] - x[1]).map(([k, n]) => [k, k, n])), S.grp, 'g')}</div></div>`;
+    rows = stf(qf(rows.filter((r) => !S.grp || (r.grp || '—') === S.grp)));
     $('s-sub').textContent = `${fmt(rows.length)} из ${fmt(d.rows.length)}`;
     $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th><th>Группа</th><th>Бренд</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th class="num">BSR за 7 дн</th><th>Цена</th>',
-      paged(rows).map((p) => `<tr><td>${asinCell(p)}</td><td>${esc(p.market)}</td><td>${esc(p.grp || '—')}</td><td title="${esc(p.title || '')}">${esc(p.brand || '—')}</td>
+      paged(rows).map((p) => `${trA(p)}<td>${asinCell(p)}</td><td>${esc(p.market)}</td><td>${esc(p.grp || '—')}</td><td title="${esc(p.title || '')}">${esc(p.brand || '—')}</td>
         <td class="num">${pill(p.status, p.rating)}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td>
         <td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td><td class="num ${p.bsr7 == null ? '' : p.bsr7 < 0 ? 'up' : p.bsr7 > 0 ? 'down' : ''}">${p.bsr7 == null ? '—' : (p.bsr7 > 0 ? '+' : '') + fmt(p.bsr7)}</td><td>${esc(p.price || '—')}</td></tr>`).join(''));
+    bindQ('competitors');
   },
   daily(d) {
+    const ds = d.dates;
+    const vals = (r) => ds.map((x) => r.v[x]).filter((x) => x != null);
+    for (const r of d.rows) { const v = vals(r); r.now = v.length ? v[v.length - 1] : null; r.first = v.length ? v[0] : null; r.dlt = v.length > 1 ? Math.round((r.now - r.first) * 100) / 100 : 0; r.chg = v.some((x, i) => i && x !== v[i - 1]); r.st = status(r.now); }
     let rows = d.rows.filter((r) => !S.market || r.market === S.market);
-    const changed = (r) => { const v = d.dates.map((x) => r.v[x]).filter((x) => x != null); return v.some((x, i) => i && x !== v[i - 1]); };
-    if (S.onlyChg) rows = rows.filter(changed);
+    const base = rows;
+    if (S.onlyChg) rows = rows.filter((r) => r.chg);
+    if (S.st) rows = rows.filter((r) => r.st === S.st);
+    if (S.dir === 'down') rows = rows.filter((r) => r.dlt < 0); else if (S.dir === 'up') rows = rows.filter((r) => r.dlt > 0);
     const q = S.q.trim().toUpperCase(); if (q) rows = rows.filter((r) => r.asin.includes(q) || String(r.parent || '').includes(q));
+    rows = grf(rows);
+    rows.sort(S.sort === 'asin' ? by('asin') : S.sort === 'now' ? by('now') : (x, y) => x.dlt - y.dlt || by('now')(x, y));
+    const cnt = (f) => base.filter(f).length;
+    const stc = [['', 'Все', base.length], ['risk', 'Риск ≤4.2', cnt((r) => r.st === 'risk')], ['warn', 'Внимание 4.3–4.4', cnt((r) => r.st === 'warn')], ['ok', 'Норма ≥4.5', cnt((r) => r.st === 'ok')]];
+    const dirc = [['', 'Любое', base.length], ['down', 'Упал за период', cnt((r) => r.dlt < 0)], ['up', 'Вырос', cnt((r) => r.dlt > 0)]];
     $('s-filters').hidden = false;
-    $('s-filters').innerHTML = `<div class="frow"><input type="search" id="s-q" placeholder="ASIN или парент" value="${esc(S.q)}"><label class="sel"><input type="checkbox" id="s-chg" ${S.onlyChg ? 'checked' : ''}> только с изменениями</label></div>` + marketChips(d.rows);
-    $('s-sub').textContent = `${fmt(rows.length)} позиций · ${d.dates.length} дн`;
-    const dd = d.dates.map((x) => x.slice(8, 10) + '.' + x.slice(5, 7));
-    $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th>' + dd.map((x) => `<th class="c">${x}</th>`).join(''),
-      paged(rows).map((r) => { let prev = null; return `<tr><td>${asinCell(r)}</td><td>${esc(r.market)}</td>` + d.dates.map((x) => { const v = r.v[x]; const chg = v != null && prev != null && v !== prev; if (v != null) prev = v; return `<td class="c ${v == null ? '' : status(v)} ${chg ? 'chg' : ''}">${v == null ? '' : v.toFixed(1)}</td>`; }).join('') + '</tr>'; }).join(''), 'heat');
+    $('s-filters').innerHTML = `<div class="frow"><input type="search" id="s-q" placeholder="ASIN или парент" value="${esc(S.q)}">${grpSelect(base)}
+        <label class="sel">Период <select id="s-days">${[7, 14, 30, 45].map((n) => `<option value="${n}" ${S.days === n ? 'selected' : ''}>${n} дн</option>`).join('')}</select></label>
+        <label class="sel">Сортировка <select id="s-sort"><option value="dlt" ${!S.sort || S.sort === 'dlt' ? 'selected' : ''}>сильнее упал</option><option value="now" ${S.sort === 'now' ? 'selected' : ''}>ниже рейтинг</option><option value="asin" ${S.sort === 'asin' ? 'selected' : ''}>по ASIN</option></select></label>
+        <label class="sel"><input type="checkbox" id="s-chg" ${S.onlyChg ? 'checked' : ''}> только с изменениями</label></div>`
+      + marketChips(d.rows)
+      + `<div class="frow"><span class="flabel">Сейчас</span><div class="chips">${chips(stc, S.st || '', 'st')}</div></div>`
+      + `<div class="frow"><span class="flabel">Изменение</span><div class="chips">${chips(dirc, S.dir || '', 'dir')}</div></div>`;
+    $('s-sub').textContent = `${fmt(rows.length)} позиций · ${ds.length} дн`;
+    const dd = ds.map((x) => x.slice(8, 10) + '.' + x.slice(5, 7));
+    $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th>' + dd.map((x) => `<th class="c">${x}</th>`).join('') + '<th class="num">За период</th>',
+      paged(rows).map((r) => { let prev = null; return `${trA(r)}<td>${asinCell(r)}</td><td>${esc(r.market)}</td>` + ds.map((x) => { const v = r.v[x]; const chg = v != null && prev != null && v !== prev; if (v != null) prev = v; return `<td class="c ${v == null ? '' : status(v)} ${chg ? 'chg' : ''}">${v == null ? '' : v.toFixed(1)}</td>`; }).join('') + `<td class="num ${dcls(r.dlt)}">${r.dlt ? signed(r.dlt) : '0'}</td></tr>`; }).join(''), 'heat');
     const qi = $('s-q'); if (qi) { qi.oninput = (e) => { S.q = e.target.value; S.page = 0; RENDER.daily(S.data); const n = $('s-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }; }
-    const ch = $('s-chg'); if (ch) ch.onchange = (e) => { S.onlyChg = e.target.checked; S.page = 0; RENDER.daily(S.data); };
+    $('s-chg').onchange = (e) => { S.onlyChg = e.target.checked; S.page = 0; RENDER.daily(S.data); };
+    $('s-sort').onchange = (e) => { S.sort = e.target.value; S.page = 0; RENDER.daily(S.data); };
+    bindGrp('daily');
+    $('s-days').onchange = async (e) => { S.days = Number(e.target.value); S.page = 0; $('s-sub').textContent = 'загрузка…'; S.data = await api('/api/s/daily?days=' + S.days); RENDER.daily(S.data); };
   },
   forecast(d) {
-    const rows = d.rows.filter((r) => !S.market || r.market === S.market);
-    $('s-filters').hidden = false; $('s-filters').innerHTML = marketChips(d.rows);
+    const base = d.rows.filter((r) => !S.market || r.market === S.market);
+    let rows = grf(stf(qf(base)));
+    if (S.dir === 'soon') rows = rows.filter((r) => r.days_to_risk != null && r.days_to_risk <= 30 && r.status !== 'risk');
+    else if (S.dir === 'down') rows = rows.filter((r) => r.slope30 != null && r.slope30 < 0);
+    $('s-filters').hidden = false; $('s-filters').innerHTML = searchBox('ASIN или парент', base) + marketChips(d.rows) + stChips(base)
+      + `<div class="frow"><span class="flabel">Тренд</span><div class="chips">${chips([['', 'Любой', base.length], ['down', 'Падает', base.filter((r) => r.slope30 < 0).length], ['soon', 'Уйдёт в риск за 30 дн', base.filter((r) => r.days_to_risk != null && r.days_to_risk <= 30 && r.status !== 'risk').length]], S.dir || '', 'dir')}</div></div>`;
     const soon = rows.filter((r) => r.days_to_risk != null && r.days_to_risk <= 30 && r.status !== 'risk').length;
     $('s-sub').textContent = `${fmt(rows.length)} позиций · уйдут в риск за 30 дней: ${fmt(soon)}`;
     $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th><th class="num">Сейчас</th><th class="num">Прогноз 14 дн</th><th class="num">Диапазон</th><th class="num">Тренд 30 дн</th><th class="num">До риска</th><th class="num">Дней истории</th>',
-      paged(rows).map((p) => `<tr><td>${asinCell(p)}</td><td>${esc(p.market)}</td><td class="num">${pill(p.status, p.rating)}</td><td class="num">${pill(p.fstatus, p.forecast)}</td>
+      paged(rows).map((p) => `${trA(p)}<td>${asinCell(p)}</td><td>${esc(p.market)}</td><td class="num">${pill(p.status, p.rating)}</td><td class="num">${pill(p.fstatus, p.forecast)}</td>
         <td class="num sub">${p.lo != null ? r2(p.lo) + '–' + r2(p.hi) : '—'}</td><td class="num ${dcls(p.slope30)}">${signed(p.slope30)}</td>
         <td class="num ${p.days_to_risk != null && p.days_to_risk <= 30 ? 'down' : ''}">${p.days_to_risk == null ? '—' : p.days_to_risk + ' дн'}</td><td class="num">${p.days ?? '—'}</td></tr>`).join(''));
+    bindQ('forecast'); bindGrp('forecast');
   },
   silent(d) {
-    const rows = d.rows.filter((r) => !S.market || r.market === S.market);
-    $('s-filters').hidden = false; $('s-filters').innerHTML = marketChips(d.rows);
+    const base = d.rows.filter((r) => !S.market || r.market === S.market);
+    let rows = grf(stf(qf(base)));
+    if (S.dir === 'new') rows = rows.filter((r) => r.new_silent7 > 0);
+    $('s-filters').hidden = false; $('s-filters').innerHTML = searchBox('ASIN или парент', base) + marketChips(d.rows) + stChips(base)
+      + `<div class="frow"><span class="flabel">За неделю</span><div class="chips">${chips([['', 'Все', base.length], ['new', 'Пришли оценки без текста', base.filter((r) => r.new_silent7 > 0).length]], S.dir || '', 'dir')}</div></div>`;
     const tot = rows.reduce((x, r) => x + (r.new_silent7 || 0), 0);
     $('s-sub').textContent = `${fmt(rows.length)} позиций · новых оценок без текста за неделю: ${fmt(tot)}`;
     $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th><th class="num">Рейтинг</th><th class="num">Оценок всего</th><th class="num">С текстом</th><th class="num">Без текста</th><th class="num">+ оценок 7 дн</th><th class="num">+ с текстом</th><th class="num">+ без текста</th>',
-      paged(rows).map((p) => `<tr><td>${asinCell(p)}</td><td>${esc(p.market)}</td><td class="num">${pill(p.status, p.rating)}</td><td class="num">${fmt(p.total)}</td><td class="num">${fmt(p.text)}</td>
+      paged(rows).map((p) => `${trA(p)}<td>${asinCell(p)}</td><td>${esc(p.market)}</td><td class="num">${pill(p.status, p.rating)}</td><td class="num">${fmt(p.total)}</td><td class="num">${fmt(p.text)}</td>
         <td class="num">${fmt(p.silent)}${p.silent_pct != null ? ` <span class="sub">${p.silent_pct}%</span>` : ''}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${p.new_text7 == null ? '—' : fmt(p.new_text7)}</td>
         <td class="num ${p.new_silent7 > 0 ? 'down' : ''}">${p.new_silent7 == null ? '—' : fmt(p.new_silent7)}</td></tr>`).join(''));
+    bindQ('silent'); bindGrp('silent');
   },
   runs(d) {
     $('s-filters').hidden = true; $('s-pager').hidden = true;
@@ -301,15 +344,19 @@ const RENDER = {
 };
 const URL_OF = { competitors: '/api/s/competitors', daily: '/api/s/daily', forecast: '/api/s/forecast', silent: '/api/s/silent', runs: '/api/s/runs', activity: '/api/s/activity' };
 async function loadSec(key) {
-  if (S.key !== key) Object.assign(S, { key, data: null, market: '', grp: '', q: '', page: 0 });
+  if (S.key !== key) Object.assign(S, { key, data: null, market: '', grp: '', q: '', page: 0, st: '', dir: '', sort: '' });
   $('s-title').textContent = SEC[key].title; $('s-how').textContent = SEC[key].how; $('s-top').innerHTML = ''; $('s-sub').textContent = 'загрузка…';
   $('s-filters').hidden = true; $('s-pager').hidden = true; $('s-body').innerHTML = '<div class="empty"><span class="skeleton">загрузка данных</span></div>';
-  try { S.data = await api(URL_OF[key]); RENDER[key](S.data); } catch (e) { $('s-body').innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; $('s-sub').textContent = ''; }
+  try { S.data = await api(URL_OF[key] + (key === 'daily' ? '?days=' + S.days : '')); RENDER[key](S.data); } catch (e) { $('s-body').innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; $('s-sub').textContent = ''; }
 }
 $('s-filters').addEventListener('click', (e) => {
-  const m = e.target.closest('[data-m]'); const g = e.target.closest('[data-g]');
-  if (m) { S.market = m.dataset.m; S.grp = ''; } else if (g) S.grp = g.dataset.g; else return;
+  const m = e.target.closest('[data-m]'); const g = e.target.closest('[data-g]'); const st = e.target.closest('[data-st]'); const dr = e.target.closest('[data-dir]');
+  if (m) { S.market = m.dataset.m; S.grp = ''; } else if (g) S.grp = g.dataset.g; else if (st) S.st = st.dataset.st; else if (dr) S.dir = dr.dataset.dir; else return;
   S.page = 0; RENDER[S.key](S.data);
+});
+$('s-body').addEventListener('click', (e) => {
+  const pq = e.target.closest('[data-q]'); if (pq) { e.preventDefault(); S.q = pq.dataset.q; S.onlyChg = false; S.page = 0; RENDER[S.key](S.data); window.scrollTo(0, 0); return; }
+  if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin;
 });
 $('s-pager').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) { S.page = Number(b.dataset.p); RENDER[S.key](S.data); window.scrollTo(0, 0); } });
 const status = (r) => (r == null ? 'na' : r <= 4.24 ? 'risk' : r < 4.45 ? 'warn' : 'ok');
