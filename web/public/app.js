@@ -206,7 +206,7 @@ $('c-sib').addEventListener('click', (e) => { const tr = e.target.closest('tr[da
 $('l-rows').addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin; });
 
 // ---------- Остальные разделы ----------
-const S = { cmode: 'groups', ours: null, country: 'US', track: null, tk: '', key: null, data: null, market: '', grp: '', q: '', onlyChg: true, page: 0, st: '', dir: '', sort: '', days: 14 };
+const S = { cmode: 'groups', oursOpen: true, ours: null, country: 'US', track: null, tk: '', key: null, data: null, market: '', grp: '', q: '', onlyChg: true, page: 0, st: '', dir: '', sort: '', days: 14 };
 const SEC = {
   ours: { title: 'Наши товары', how: 'Наши ASIN по странам и товарным группам — тот же состав, что в PPC Scorecard. Он сам подтягивается из Google-таблицы стока страны: чтобы добавить товар в группу, перенести или убрать — правьте таблицу (кнопка «Изменить в таблице»), сайт подхватит сам. Вариации парента показаны под ним. «В сборе» — Rating Radar собирает рейтинг этого ASIN; «+ в сбор» добавляет его в список сбора.' },
   competitors: { title: 'Конкуренты', how: 'Вкладка «По группам»: выберите страну и группу — сверху наши товары группы, ниже её конкуренты, плитки сравнивают нашего лучшего с сильнейшим конкурентом (у конкурентов — только с 20+ оценками). «＋ Наш ASIN» и «＋ Конкурент» — вставьте ссылку Amazon или ASIN; добавленное сразу встаёт в сбор, цифры появятся после следующего сбора. ↦ — перенести в другую группу, ⇄ — заменить конкурента, ✕ — убрать (из сбора тоже, история остаётся). «＋ Новая группа» и «Переименовать группу» — прямо здесь. Наши товары сначала взяты из групп PPC Scorecard, дальше правятся здесь. Конкуренты — общий список со скоркардом. Вкладка «Все конкуренты» — все конкуренты списком с фильтрами.' },
@@ -275,7 +275,8 @@ const RENDER = {
     const comps = d.rows.filter((r) => r.market === C);
     const G = new Map(); // norm → {name, ours:[], comps:[]}
     const put = (r, side) => { if (!r.grp) return; const k = gnorm(r.grp); const g = G.get(k) || G.set(k, { name: r.grp, ours: [], comps: [] }).get(k); if (side === 'ours') g.name = r.grp; g[side].push(r); };
-    for (const r of ours || []) put(r, 'ours');
+    // Наши в группах — только наш бренд из списка конкурентов и то, что добавили здесь; состав из конфига скоркарда пока не показываем
+    for (const r of (ours || []).filter((x) => x.src === 'ratings')) put(r, 'ours');
     for (const r of comps) put(r, 'comps');
     // Наш бренд в списке конкурентов (Merino.tech) — это наши: показываем в «Наших», не в конкурентах
     for (const x of G.values()) {
