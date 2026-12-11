@@ -298,7 +298,7 @@ const RENDER = {
     const solid = g.comps.filter((r) => !r.our && (r.reviews || 0) >= 20);
     const best = (xs, k, hi) => xs.filter((x) => x[k] != null).reduce((a, b) => (!a || (hi ? b[k] > a[k] : b[k] < a[k]) ? b : a), null);
     const cmp = (label, k, hi, f) => { const o = best(g.ours, k, hi); const c = best(solid, k, hi); const lag = o && c && (hi ? o[k] < c[k] : o[k] > c[k]);
-      return `<div class="tile ${lag ? 'warn' : o && c ? 'ok' : ''}"><div class="l">${label}</div><div class="v">${o ? f(o[k]) : '—'} <span class="sub">против ${c ? f(c[k]) : '—'}</span></div><div class="s">${o ? 'наш ' + esc(o.asin) : 'наших с цифрами нет'}${c ? ' · ' + esc(c.brand || c.asin) : ''}</div></div>`; };
+      return `<div class="tile ${lag ? 'warn' : o && c ? 'ok' : ''}"><div class="l">${label}</div><div class="v">${o ? f(o[k]) : '—'} <span class="sub">против ${c ? f(c[k]) : '—'}</span></div><div class="s">${o ? 'наш ' + esc(o.asin) : 'наших с цифрами нет'}${c ? ' · против ' + esc(c.brand || c.asin) : ''}</div></div>`; };
     const ourRow = (p) => `${trA(p)}<td>${asinCell({ ...p, grp: null })}</td><td>${p.kind === 'parent' ? 'парент' : p.parent ? '<span class="sub">вариация</span>' : 'чайлд'}</td>
       <td class="num">${p.rating != null ? pill(p.status, p.rating) : '<span class="tag">' + (p.tracked || p.fromComp ? 'ждёт сбора' : 'не в сборе') + '</span>'}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td><td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td>
       <td class="acts">${p.fromComp ? `<a href="#" class="ic" title="Сменить группу" data-ga="${esc(p.asin)}" data-gc="${esc(p.market)}" data-gg="${esc(p.grp || '')}">↦</a><a href="#" class="ic" title="Убрать" data-del="${esc(p.asin)}" data-cm="${esc(p.market)}">✕</a>` : `<a href="#" class="ic" title="Перенести в другую группу" data-omv="${esc(p.asin)}" data-ok="${esc(p.kind)}">↦</a><a href="#" class="ic" title="Убрать из группы и из сбора" data-odel="${esc(p.asin)}">✕</a>`}</td></tr>`;
@@ -310,8 +310,8 @@ const RENDER = {
     const so = [...g.ours].sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12)); const sc = [...g.comps].sort((x, y) => (y.our - x.our) || (x.bsr ?? 1e12) - (y.bsr ?? 1e12));
     if (S.gview === 'dates') { renderDates(C, g, so, sc); bindGroupTop(C, g); return; }
     $('s-body').innerHTML = `<div class="tiles">${cmp('Рейтинг', 'rating', true, (v) => r2(v))}${cmp('BSR', 'bsr', false, (v) => '#' + fmt(v))}${cmp('Оценок', 'reviews', true, (v) => fmt(v))}</div>
-      <section class="card"><div class="card-head"><h2>Наши · ${esc(g.name)} · ${g.ours.length}</h2><span class="sp"></span><button class="btn" id="g-ren">Переименовать группу</button><button class="btn primary" id="o-add">＋ Наш ASIN</button></div><div id="o-form"></div>
-        ${ours ? tbl('<th>ASIN</th><th>Тип</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th></th>', so.map(ourRow).join('')) : '<div class="empty"><span class="skeleton">загрузка</span></div>'}</section>
+      <section class="card"><div class="card-head"><h2><a href="#" class="fold" data-fold="ours">${S.oursOpen ? '▾' : '▸'} Наши · ${esc(g.name)} · ${g.ours.length}</a></h2>${S.oursOpen ? '' : '<span class="sub">свернуто — нажмите, чтобы открыть</span>'}<span class="sp"></span><button class="btn" id="g-ren">Переименовать группу</button><button class="btn primary" id="o-add">＋ Наш ASIN</button></div><div id="o-form"></div>
+        ${!S.oursOpen ? '' : ours ? tbl('<th>ASIN</th><th>Тип</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th></th>', so.map(ourRow).join('')) : '<div class="empty"><span class="skeleton">загрузка</span></div>'}</section>
       <section class="card"><div class="card-head"><h2>Конкуренты · ${g.comps.length}</h2><span class="sp"></span><button class="btn primary" id="c-add2">＋ Конкурент</button></div>
         ${tbl('<th>ASIN</th><th>Бренд</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th>Цена</th><th></th>', sc.map(compRow).join(''))}</section>`;
     bindGroupTop(C, g);
@@ -634,6 +634,7 @@ $('s-body').addEventListener('click', (e) => {
       .then(async () => { S.track = await api('/api/track'); RENDER.runs(S.data); });
     return;
   }
+  const fo = e.target.closest('[data-fold]'); if (fo) { e.preventDefault(); S.oursOpen = !S.oursOpen; RENDER.competitors(S.data); return; }
   const om = e.target.closest('[data-omv]');
   if (om) {
     e.preventDefault(); const C = S.country || 'US';

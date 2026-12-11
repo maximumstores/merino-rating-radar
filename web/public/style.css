@@ -191,3 +191,4 @@ table.sheet td.dn1 { background: #F8D2D2; } table.sheet td.dn2 { background: #E0
 table.sheet td.ok { background: #9BE08F; } table.sheet td.warn { background: #FBEA74; } table.sheet td.risk { background: #F2A0A0; }
 table.sheet td.chg { background: #FFF2B3; }
 .legend { padding-top: 10px; line-height: 1.5; }
+a.fold { color: inherit; text-decoration: none; } a.fold:hover { color: var(--accent); }
