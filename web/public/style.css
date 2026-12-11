@@ -180,3 +180,14 @@ a.grp-edit:hover { color: var(--accent); }
 tr.ours > td { background: #EEF2FB; }
 tr.ours > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 tr.ours:hover > td { background: #E3E9F7; }
+.tblwrap { overflow-x: auto; }
+table.sheet td, table.sheet th { white-space: nowrap; }
+table.sheet td.c { text-align: right; font-variant-numeric: tabular-nums; min-width: 64px; }
+table.sheet td.ttl { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+table.sheet tr.blk td { background: #E9ECF2; font-weight: 700; padding-top: 10px; padding-bottom: 10px; }
+table.sheet tr.sep td { background: #FAFBFC; color: var(--muted); font-size: 12px; padding-top: 4px; padding-bottom: 4px; }
+table.sheet td.up1 { background: #D7F5D3; } table.sheet td.up2 { background: #7FD67A; }
+table.sheet td.dn1 { background: #F8D2D2; } table.sheet td.dn2 { background: #E06666; color: #fff; }
+table.sheet td.ok { background: #9BE08F; } table.sheet td.warn { background: #FBEA74; } table.sheet td.risk { background: #F2A0A0; }
+table.sheet td.chg { background: #FFF2B3; }
+.legend { padding-top: 10px; line-height: 1.5; }

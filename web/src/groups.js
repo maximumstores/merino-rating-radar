@@ -123,4 +123,26 @@ router.post('/ours/remove', express.json(), wrap(async (req, res) => {
   log(req, 'remove'); res.json({ ok: true });
 }));
 
+// По датам (как в шите): последний замер дня по каждому ASIN страны — BSR, оценки, рейтинг, цена
+router.get('/dates', wrap(async (req, res) => {
+  const country = String(req.query.country || 'US').toUpperCase();
+  const days = Math.min(Math.max(Number(req.query.days) || 8, 3), 31);
+  const asins = String(req.query.asins || '').toUpperCase().split(',').filter((a) => /^[A-Z0-9]{10}$/.test(a)).slice(0, 300);
+  if (!asins.length) return res.json({ dates: [], rows: {} });
+  const rows = (await query(`
+    SELECT DISTINCT ON (x.asin, x.d) x.asin, x.d, x.bsr_num, x.review_count, x.rating::float AS rating, x.price, NULLIF(dic.title, '') AS title FROM (
+      SELECT asin, to_char(created_at AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD') AS d, created_at, bsr_num, review_count, rating, price
+      FROM asin_metrics WHERE asin = ANY($1) AND upper(source) = $2 AND created_at >= now() - ($3 || ' days')::interval) x
+    LEFT JOIN asin_dictionary dic ON dic.asin = x.asin
+    ORDER BY x.asin, x.d, x.created_at DESC`, [asins, country, String(days)])).rows;
+  const dates = [...new Set(rows.map((r) => r.d))].sort().slice(-days);
+  const out = {};
+  for (const r of rows) {
+    const o = out[r.asin] || (out[r.asin] = { bsr: {}, reviews: {}, rating: {}, price: {}, title: null });
+    o.bsr[r.d] = r.bsr_num; o.reviews[r.d] = r.review_count; o.rating[r.d] = r.rating; o.price[r.d] = r.price;
+    if (r.title) o.title = r.title;
+  }
+  res.json({ dates, rows: out });
+}));
+
 module.exports = { router };
