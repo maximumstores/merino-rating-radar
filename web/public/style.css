@@ -204,3 +204,4 @@ table.sheet td.ourb { color: var(--accent); font-weight: 600; }
 table.sheet tr.ours td a.mono { color: var(--accent); font-weight: 700; }
 table.sheet td.c { font-size: 13px; }
 table.sheet td.ttl { max-width: 190px; } table.sheet td, table.sheet th { padding-left: 10px; padding-right: 10px; }
+b.rk { color: #B42318; font-weight: 700; }

@@ -228,7 +228,7 @@ const trA = (p) => `<tr data-asin="${esc(p.asin)}" title="Открыть кар�
 const pill = (st, v) => `<span class="pill ${st}">${r2(v)}</span>`;
 const qf = (rows) => { const q = S.q.trim().toUpperCase(); return q ? rows.filter((r) => [r.asin, r.parent, r.brand, r.title].some((x) => String(x || '').toUpperCase().includes(q))) : rows; };
 const stf = (rows) => (S.st ? rows.filter((r) => r.status === S.st) : rows);
-const searchBox = (ph, base) => `<div class="frow"><input type="search" id="s-q" placeholder="${ph}" value="${esc(S.q)}">${base ? grpSelect(base) : ''}<span class="sub">нажмите на строку — график рейтинга</span></div>`;
+const searchBox = (ph, base) => `<div class="frow"><input type="search" id="s-q" placeholder="${ph}" value="${esc(S.q)}"><span class="sub">нажмите на строку — график рейтинга</span></div>` + (base ? grpChips(base) : '');
 const stChips = (base) => { const c = (s) => base.filter((r) => r.status === s).length; return `<div class="frow"><span class="flabel">Сейчас</span><div class="chips">${chips([['', 'Все', base.length], ['risk', 'Риск ≤4.2', c('risk')], ['warn', 'Внимание 4.3–4.4', c('warn')], ['ok', 'Норма ≥4.5', c('ok')]], S.st || '', 'st')}</div></div>`; };
 function bindQ(key) { const qi = $('s-q'); if (qi) qi.oninput = (e) => { S.q = e.target.value; S.page = 0; RENDER[key](S.data); const n = $('s-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }; }
 const grf = (rows) => (S.grp ? rows.filter((r) => (r.grp || '— без группы') === S.grp) : rows);
@@ -237,6 +237,13 @@ const grpSelect = (base) => {
   const ks = Object.keys(c).sort((x, y) => (x[0] === '—') - (y[0] === '—') || x.localeCompare(y));
   if (ks.length < 2 && !S.grp) return '';
   return `<label class="sel">Группа <select id="s-grp"><option value="">все группы · ${base.length}</option>${ks.map((k) => `<option value="${esc(k)}" ${S.grp === k ? 'selected' : ''}>${esc(k)} · ${c[k]}</option>`).join('')}</select></label>`;
+};
+// Группы чипами: сколько позиций и сколько в риске; клик — провалиться в группу
+const grpChips = (base) => {
+  const c = {}; for (const r of base) { const k = r.grp || '— без группы'; const x = c[k] || (c[k] = { n: 0, risk: 0 }); x.n += 1; if (r.status === 'risk' || r.st === 'risk') x.risk += 1; }
+  const ks = Object.keys(c).sort((x, y) => (x[0] === '—') - (y[0] === '—') || c[y].risk - c[x].risk || c[y].n - c[x].n);
+  if (ks.length < 2 && !S.grp) return '';
+  return `<div class="frow"><span class="flabel">Группа</span><div class="chips"><button class="chip ${S.grp ? '' : 'on'}" data-g="">Все<small>${fmt(base.length)}</small></button>${ks.map((k) => `<button class="chip ${S.grp === k ? 'on' : ''}" data-g="${esc(k)}" title="позиций ${c[k].n}, в риске ${c[k].risk}">${esc(k)}<small>${c[k].n}${c[k].risk ? ` · <b class="rk">${c[k].risk}</b>` : ''}</small></button>`).join('')}</div></div>`;
 };
 function bindGrp(key) { const g = $('s-grp'); if (g) g.onchange = (e) => { S.grp = e.target.value; S.page = 0; RENDER[key](S.data); }; }
 const PAGE = 100;
@@ -353,11 +360,11 @@ const RENDER = {
     const stc = [['', 'Все', base.length], ['risk', 'Риск ≤4.2', cnt((r) => r.st === 'risk')], ['warn', 'Внимание 4.3–4.4', cnt((r) => r.st === 'warn')], ['ok', 'Норма ≥4.5', cnt((r) => r.st === 'ok')]];
     const dirc = [['', 'Любое', base.length], ['down', 'Упал за период', cnt((r) => r.dlt < 0)], ['up', 'Вырос', cnt((r) => r.dlt > 0)]];
     $('s-filters').hidden = false;
-    $('s-filters').innerHTML = `<div class="frow"><input type="search" id="s-q" placeholder="ASIN или парент" value="${esc(S.q)}">${grpSelect(base)}
+    $('s-filters').innerHTML = `<div class="frow"><input type="search" id="s-q" placeholder="ASIN или парент" value="${esc(S.q)}">
         <label class="sel">Период <select id="s-days">${[7, 14, 30, 45].map((n) => `<option value="${n}" ${S.days === n ? 'selected' : ''}>${n} дн</option>`).join('')}</select></label>
         <label class="sel">Сортировка <select id="s-sort"><option value="dlt" ${!S.sort || S.sort === 'dlt' ? 'selected' : ''}>сильнее упал</option><option value="now" ${S.sort === 'now' ? 'selected' : ''}>ниже рейтинг</option><option value="asin" ${S.sort === 'asin' ? 'selected' : ''}>по ASIN</option></select></label>
         <label class="sel"><input type="checkbox" id="s-chg" ${S.onlyChg ? 'checked' : ''}> только с изменениями</label></div>`
-      + marketChips(d.rows)
+      + marketChips(d.rows) + grpChips(base)
       + `<div class="frow"><span class="flabel">Сейчас</span><div class="chips">${chips(stc, S.st || '', 'st')}</div></div>`
       + `<div class="frow"><span class="flabel">Изменение</span><div class="chips">${chips(dirc, S.dir || '', 'dir')}</div></div>`;
     $('s-sub').textContent = `${fmt(rows.length)} позиций · ${ds.length} дн`;
@@ -375,12 +382,12 @@ const RENDER = {
     let rows = grf(stf(qf(base)));
     if (S.dir === 'soon') rows = rows.filter((r) => r.days_to_risk != null && r.days_to_risk <= 30 && r.status !== 'risk');
     else if (S.dir === 'down') rows = rows.filter((r) => r.slope30 != null && r.slope30 < 0);
-    $('s-filters').hidden = false; $('s-filters').innerHTML = searchBox('ASIN или парент', base) + marketChips(d.rows) + stChips(base)
+    $('s-filters').hidden = false; $('s-filters').innerHTML = searchBox('ASIN или парент', null) + marketChips(d.rows) + grpChips(base) + stChips(base)
       + `<div class="frow"><span class="flabel">Тренд</span><div class="chips">${chips([['', 'Любой', base.length], ['down', 'Падает', base.filter((r) => r.slope30 < 0).length], ['soon', 'Уйдёт в риск за 30 дн', base.filter((r) => r.days_to_risk != null && r.days_to_risk <= 30 && r.status !== 'risk').length]], S.dir || '', 'dir')}</div></div>`;
     const soon = rows.filter((r) => r.days_to_risk != null && r.days_to_risk <= 30 && r.status !== 'risk').length;
     $('s-sub').textContent = `${fmt(rows.length)} позиций · уйдут в риск за 30 дней: ${fmt(soon)}`;
-    $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th><th class="num">Сейчас</th><th class="num">Прогноз 14 дн</th><th class="num">Диапазон</th><th class="num">Тренд 30 дн</th><th class="num">До риска</th><th class="num">Дней истории</th>',
-      paged(rows).map((p) => `${trA(p)}<td>${asinCell(p)}</td><td>${esc(p.market)}</td><td class="num">${pill(p.status, p.rating)}</td><td class="num">${pill(p.fstatus, p.forecast)}</td>
+    $('s-body').innerHTML = tbl('<th>ASIN</th><th>Страна</th><th>Группа</th><th class="num">Сейчас</th><th class="num">Прогноз 14 дн</th><th class="num">Диапазон</th><th class="num">Тренд 30 дн</th><th class="num">До риска</th><th class="num">Дней истории</th>',
+      paged(rows).map((p) => `${trA(p)}<td>${asinCell({ ...p, grp: null })}</td><td>${esc(p.market)}</td><td>${esc(p.grp || '—')}</td><td class="num">${pill(p.status, p.rating)}</td><td class="num">${pill(p.fstatus, p.forecast)}</td>
         <td class="num sub">${p.lo != null ? r2(p.lo) + '–' + r2(p.hi) : '—'}</td><td class="num ${dcls(p.slope30)}">${signed(p.slope30)}</td>
         <td class="num ${p.days_to_risk != null && p.days_to_risk <= 30 ? 'down' : ''}">${p.days_to_risk == null ? '—' : p.days_to_risk + ' дн'}</td><td class="num">${p.days ?? '—'}</td></tr>`).join(''));
     bindQ('forecast'); bindGrp('forecast');
@@ -389,7 +396,7 @@ const RENDER = {
     const base = d.rows.filter((r) => !S.market || r.market === S.market);
     let rows = grf(stf(qf(base)));
     if (S.dir === 'new') rows = rows.filter((r) => r.new_silent7 > 0);
-    $('s-filters').hidden = false; $('s-filters').innerHTML = searchBox('ASIN или парент', base) + marketChips(d.rows) + stChips(base)
+    $('s-filters').hidden = false; $('s-filters').innerHTML = searchBox('ASIN или парент', null) + marketChips(d.rows) + grpChips(base) + stChips(base)
       + `<div class="frow"><span class="flabel">За неделю</span><div class="chips">${chips([['', 'Все', base.length], ['new', 'Пришли оценки без текста', base.filter((r) => r.new_silent7 > 0).length]], S.dir || '', 'dir')}</div></div>`;
     const tot = rows.reduce((x, r) => x + (r.new_silent7 || 0), 0);
     $('s-sub').textContent = `${fmt(rows.length)} позиций · новых оценок без текста за неделю: ${fmt(tot)}`;
