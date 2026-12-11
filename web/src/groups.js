@@ -90,8 +90,8 @@ router.post('/ours/add', express.json(), wrap(async (req, res) => {
   if (!grp) throw bad('Выберите или впишите группу');
   const { items, errors } = parseLinks(req.body.links, country);
   for (const x of items.filter((i) => i.country !== country)) errors.push(`${x.asin}: ссылка на ${x.country}, а выбрана страна ${country}`);
-  if (await has('scorecard.competitors')) {
-    const { rows } = await query(`SELECT asin FROM scorecard.competitors WHERE country=$1 AND asin = ANY($2) AND removed_at IS NULL`, [country, items.map((x) => x.asin)]);
+  {
+    const { rows } = await query(`SELECT asin FROM competitors WHERE upper(market)=$1 AND asin = ANY($2)`, [country, items.map((x) => x.asin)]);
     for (const r of rows) errors.push(`${r.asin}: он в конкурентах этой страны — сначала уберите его оттуда`);
   }
   if (errors.length) throw bad(errors.join('\n'));
