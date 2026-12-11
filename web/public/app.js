@@ -2,7 +2,16 @@ const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString('ru-RU'));
 const r2 = (n) => (n == null ? '—' : Number(n).toFixed(2));
-const SRC = { BE: 'BE', NL: 'NL' };
+// откуда цифра: BE/NL — свой рейтинг чайлда; страница страны — рейтинг всего листинга; отзывы — по письменным отзывам
+function src(p) {
+  const v = String(p.source || '').toUpperCase();
+  if (v === 'BE' || v === 'NL') return ['exact', v, 'Свой рейтинг чайлда с витрины ' + v];
+  if (v === 'REVIEWS-ONLY') return ['', 'отзывы', 'Посчитано по письменным отзывам — приблизительно'];
+  if (!v || v === 'NONE') return ['', '—', 'Нет данных'];
+  return ['page', 'стр. ' + v, 'Рейтинг со страницы ' + v + ' — на ней он общий на всё семейство'];
+}
+const DOM = { US: 'com', CA: 'ca', UK: 'co.uk', DE: 'de', FR: 'fr', IT: 'it', ES: 'es', BE: 'com.be', NL: 'nl' };
+const dom = (m) => 'https://www.amazon.' + (DOM[m] || 'com');
 let market = new URLSearchParams(location.search).get('market') || '';
 
 async function api(url) {
@@ -44,11 +53,11 @@ function render(d) {
     const d7 = p.d7 == null ? '—' : (p.d7 > 0 ? '+' : '') + p.d7.toFixed(2);
     const img = p.img ? `<img class="pic" src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="pic"></span>';
     return `<tr>
-      <td><div class="who">${img}<div><a href="https://www.amazon.com/dp/${esc(p.asin)}" target="_blank" rel="noopener" class="mono">${esc(p.asin)}</a>${p.parent ? `<div class="mono">парент ${esc(p.parent)}</div>` : ''}</div></div></td>
-      <td>${esc(p.market)}</td><td>${esc(p.cat || '—')}</td>
+      <td><div class="who">${img}<div><a href="${dom(p.market)}/dp/${esc(p.asin)}" target="_blank" rel="noopener" class="mono">${esc(p.asin)}</a></div></div></td>
+      <td>${esc(p.market)}</td><td class="mono">${esc(p.parent || '—')}</td>
       <td class="num"><span class="pill ${p.status}">${r2(p.rating)}</span></td>
       <td class="num ${dc}">${d7}</td><td class="num">${r2(p.forecast)}</td><td class="num">${fmt(p.reviews)}</td>
-      <td><span class="src">${esc(SRC[p.source] || (p.source ? 'отзывы' : '—'))}</span></td></tr>`;
+      <td>${(([c, t, h]) => `<span class="src ${c}" title="${esc(h)}">${esc(t)}</span>`)(src(p))}</td></tr>`;
   }).join('') : '<tr><td colspan="8" class="empty">Проблемных чайлдов нет</td></tr>';
 }
 
