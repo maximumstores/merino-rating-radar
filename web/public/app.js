@@ -284,6 +284,7 @@ const RENDER = {
     $('s-filters').hidden = false;
     $('s-filters').innerHTML = `<div class="frow">${tabsHtml()}<span class="sp"></span><button class="btn" id="g-new">＋ Новая группа</button></div>`
       + `<div class="frow"><span class="flabel">Страна</span><div class="chips">${['US', 'CA', 'UK', 'DE', 'FR', 'IT', 'ES'].map((c) => `<button class="chip ${c === C ? 'on' : ''}" data-gcn="${c}">${c}<small>${fmt(cc[c] || 0)}</small></button>`).join('')}</div></div>`
+      + `<div class="frow"><span class="flabel">Вид</span><div class="seg"><button class="${S.gview !== 'dates' ? 'on' : ''}" data-gview="list">Список позиций</button><button class="${S.gview === 'dates' ? 'on' : ''}" data-gview="dates">По датам (как в шите)</button></div></div>`
       + `<div class="frow"><span class="flabel">Группа</span><div class="chips">${list.map((x) => `<button class="chip ${x === g ? 'on' : ''}" data-gsel="${esc(x.name)}" title="наших ${x.ours.length} · конкурентов ${x.comps.length}">${esc(x.name)}<small>${x.ours.length}·${x.comps.length}</small></button>`).join('') || '<span class="sub">в этой стране групп пока нет — заведите новую</span>'}</div></div>`;
     $('s-pager').hidden = true;
     $('s-sub').textContent = `${C} · групп ${list.length} · цифры у группы: наших·конкурентов`;
@@ -302,6 +303,7 @@ const RENDER = {
       <td class="acts"><a href="#" class="ic" title="Сменить группу" data-ga="${esc(p.asin)}" data-gc="${esc(p.market)}" data-gg="${esc(p.grp || '')}">↦</a><a href="#" class="ic" title="Заменить" data-rep="${esc(p.asin)}" data-cm="${esc(p.market)}" data-cg="${esc(p.grp || '')}">⇄</a><a href="#" class="ic" title="Убрать" data-del="${esc(p.asin)}" data-cm="${esc(p.market)}">✕</a></td></tr>`;
     if (!list.length && !g.name) { $('s-body').innerHTML = ours ? '<div class="empty">В этой стране групп нет. Нажмите «＋ Новая группа».</div>' : $('s-body').innerHTML; bindGroupTop(C, g); return; }
     const so = [...g.ours].sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12)); const sc = [...g.comps].sort((x, y) => (y.our - x.our) || (x.bsr ?? 1e12) - (y.bsr ?? 1e12));
+    if (S.gview === 'dates') { renderDates(C, g, so.concat(sc.filter((r) => r.our)), sc.filter((r) => !r.our)); bindGroupTop(C, g); return; }
     $('s-body').innerHTML = `<div class="tiles">${cmp('Рейтинг', 'rating', true, (v) => r2(v))}${cmp('BSR', 'bsr', false, (v) => '#' + fmt(v))}${cmp('Оценок', 'reviews', true, (v) => fmt(v))}</div>
       <section class="card"><div class="card-head"><h2>Наши · ${esc(g.name)} · ${g.ours.length}</h2><span class="sp"></span><button class="btn" id="g-ren">Переименовать группу</button><button class="btn primary" id="o-add">＋ Наш ASIN</button></div><div id="o-form"></div>
         ${ours ? tbl('<th>ASIN</th><th>Тип</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th></th>', so.map(ourRow).join('')) : '<div class="empty"><span class="skeleton">загрузка</span></div>'}</section>
@@ -510,6 +512,51 @@ function ourForm({ C, grp, fresh }) {
   };
   box.scrollIntoView({ block: 'center' });
 }
+// «По датам (как в шите)»: блоки BSR / Оценки / Рейтинг / Цена, наши сверху, конкуренты ниже, по дням
+async function renderDates(C, g, ours, comps) {
+  const all = ours.concat(comps);
+  const key = `${C}|${S.gdays || 8}|${all.map((r) => r.asin).join(',')}`;
+  if (!S.dd || S.dd.key !== key) {
+    $('s-body').innerHTML = '<div class="empty"><span class="skeleton">загрузка замеров по дням</span></div>';
+    if (!all.length) { $('s-body').innerHTML = '<div class="empty">В группе пока нет товаров.</div>'; return; }
+    const d = await api(`/api/groups/dates?country=${C}&days=${S.gdays || 8}&asins=${all.map((r) => r.asin).join(',')}`);
+    S.dd = { key, ...d };
+    if (S.key !== 'competitors' || S.gview !== 'dates') return;
+  }
+  const { dates, rows } = S.dd;
+  const dd = dates.map((x) => x.slice(8, 10) + '.' + x.slice(5, 7));
+  const pnum = (v) => { const m = String(v ?? '').match(/\d[\d\s.,]*/); if (!m) return null; let t = m[0].replace(/\s/g, ''); if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, ''); const n = parseFloat(t); return Number.isFinite(n) ? n : null; };
+  const cell = (metric, v, prev) => {
+    if (v == null) return '<td class="c"></td>';
+    let cls = '';
+    if (metric === 'rating') cls = status(v);
+    else if (prev != null && v !== prev) {
+      const better = metric === 'bsr' ? v < prev : metric === 'reviews' ? v > prev : metric === 'price' ? v > prev : null;
+      const big = (metric === 'bsr' && Math.abs(v - prev) / prev > 0.15) || (metric === 'price' && Math.abs(v - prev) / prev > 0.10);
+      cls = better == null ? 'chg' : better ? (big ? 'up2' : 'up1') : (big ? 'dn2' : 'dn1');
+    }
+    const txt = metric === 'rating' ? Number(v).toFixed(1) : metric === 'price' ? Number(v).toFixed(2) : fmt(v);
+    return `<td class="c ${cls}">${txt}</td>`;
+  };
+  const line = (r, metric) => {
+    const s = rows[r.asin]?.[metric] || {};
+    let prev = null;
+    const tds = dates.map((x) => { let v = s[x]; if (metric === 'price') v = pnum(v); const h = cell(metric, v, prev); if (v != null) prev = v; return h; }).join('');
+    const title = r.title || rows[r.asin]?.title || '';
+    return `<tr data-asin="${esc(r.asin)}"${r.our || ours.includes(r) ? ' class="ours"' : ''}><td><a class="mono" href="${dom(C)}/dp/${esc(r.asin)}" target="_blank" rel="noopener">${esc(r.asin)}</a></td><td>${esc(r.brand || (ours.includes(r) ? 'Merino.tech' : '—'))}</td><td class="sub ttl" title="${esc(title)}">${esc(title)}</td>${tds}</tr>`;
+  };
+  const head = `<tr><th>ASIN</th><th>Бренд</th><th>Название</th>${dd.map((x) => `<th class="c">${x}</th>`).join('')}</tr>`;
+  const block = (label, metric) => `<tr class="blk"><td colspan="${3 + dates.length}">${label}</td></tr>`
+    + ours.map((r) => line(r, metric)).join('')
+    + (comps.length ? `<tr class="sep"><td colspan="${3 + dates.length}">— конкуренты —</td></tr>` + comps.map((r) => line(r, metric)).join('') : '');
+  $('s-body').innerHTML = `<section class="card"><div class="card-head"><h2>${esc(g.name)} · ${C} · ${all.length} ASIN</h2><span class="sp"></span>
+      <label class="sel">Дней <select id="gd-days">${[8, 14, 30].map((n) => `<option ${n === (S.gdays || 8) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <button class="btn" id="g-ren">Переименовать группу</button><button class="btn" id="o-add">＋ Наш ASIN</button><button class="btn primary" id="c-add2">＋ Конкурент</button></div><div id="o-form"></div>
+    <div class="tblwrap"><table class="tbl sheet"><thead>${head}</thead><tbody>${block('BSR', 'bsr')}${block('Оценки', 'reviews')}${block('Рейтинг', 'rating')}${block('Цена', 'price')}</tbody></table></div>
+    <div class="sub pad legend">BSR: зелёный — позиция выросла (номер меньше), красный — просела, яркий — сдвиг больше 15%. Оценки: зелёный — прибавились. Рейтинг: по логике Amazon (≥4.5 зелёный, 4.3–4.4 жёлтый, ≤4.2 красный). Цена: красный — снизили цену (яркий — больше 10%), зелёный — подняли. Голубым — наши позиции, они наверху группы.</div></section>`;
+  $('gd-days').onchange = (e) => { S.gdays = Number(e.target.value); S.dd = null; RENDER.competitors(S.data); };
+  bindGroupTop(C, g);
+}
 async function compForm({ country, grp, old }) {
   const top = $('s-top');
   const countries = ['US', 'CA', 'UK', 'DE', 'FR', 'IT', 'ES'];
@@ -554,6 +601,7 @@ async function loadSec(key) {
 $('s-filters').addEventListener('click', (e) => {
   const cm = e.target.closest('[data-cmode]'); if (cm) { S.cmode = cm.dataset.cmode; S.page = 0; RENDER.competitors(S.data); return; }
   const gcn = e.target.closest('[data-gcn]'); if (gcn) { S.country = gcn.dataset.gcn; S.grp = ''; RENDER.competitors(S.data); return; }
+  const gv = e.target.closest('[data-gview]'); if (gv) { S.gview = gv.dataset.gview; RENDER.competitors(S.data); return; }
   const gs = e.target.closest('[data-gsel]'); if (gs) { S.grp = gs.dataset.gsel; RENDER.competitors(S.data); return; }
   const oc = e.target.closest('[data-oc]');
   if (oc) { S.country = oc.dataset.oc; S.grp = ''; S.page = 0; loadSec('ours'); return; }
