@@ -311,7 +311,7 @@ const RENDER = {
     const so = [...oursAll].sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12)); const sc = g.comps.filter((r) => !r.our).sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12));
     if (S.gview === 'dates') { renderDates(C, g, so, sc); bindGroupTop(C, g); return; }
     $('s-body').innerHTML = `<div class="tiles">${cmp('Рейтинг', 'rating', true, (v) => r2(v))}${cmp('BSR', 'bsr', false, (v) => '#' + fmt(v))}${cmp('Оценок', 'reviews', true, (v) => fmt(v))}</div>
-      <section class="card"><div class="card-head"><h2>${esc(g.name)} · наших ${so.length} · конкурентов ${sc.length}</h2><span class="sp"></span><button class="btn" id="g-ren">Переименовать группу</button><button class="btn" id="o-add">＋ Наш ASIN</button><button class="btn primary" id="c-add2">＋ Конкурент</button></div><div id="o-form"></div>
+      <section class="card"><div class="card-head"><h2>${esc(g.name)} · наших ${so.length} · конкурентов ${sc.length}</h2>${viewRadio()}<span class="sp"></span><button class="btn" id="g-ren">Переименовать группу</button><button class="btn" id="o-add">＋ Наш ASIN</button><button class="btn primary" id="c-add2">＋ Конкурент</button></div><div id="o-form"></div>
         ${tbl('<th>ASIN</th><th>Бренд</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th>Цена</th><th></th>', so.concat(sc).map(compRow).join(''))}</section>`;
     bindGroupTop(C, g);
   },
@@ -479,6 +479,7 @@ async function groupForm({ items, current, countries }) {
 }
 const GTOK = { womens: 'women', woman: 'women', w: 'women', wmn: 'women', mens: 'men', man: 'men', m: 'men', sets: 'set', socks: 'sock', pants: 'pant', gaiters: 'gaiter', zipper: 'zip' };
 const gnorm = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((t) => GTOK[t] || t).join(' ');
+const viewRadio = () => `<div class="vradio"><label class="${S.gview !== 'dates' ? 'on' : ''}" data-gview="list"><i></i>Список позиций</label><label class="${S.gview === 'dates' ? 'on' : ''}" data-gview="dates"><i></i>По датам (как в шите)</label></div>`;
 const tabsHtml = () => `<div class="seg"><button class="${S.cmode !== 'list' ? 'on' : ''}" data-cmode="groups">По группам</button><button class="${S.cmode === 'list' ? 'on' : ''}" data-cmode="list">Все конкуренты</button></div>`;
 function modeTabs() { $('s-filters').insertAdjacentHTML('afterbegin', `<div class="frow">${tabsHtml()}</div>`); }
 const post = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'ошибка'); return j; };
@@ -554,7 +555,7 @@ async function renderDates(C, g, ours, comps) {
   const block = (label, metric) => `<tr class="blk"><td colspan="${3 + dates.length}">${label}</td></tr>`
     + ours.map((r) => line(r, metric)).join('')
     + (comps.length ? `<tr class="sep"><td colspan="${3 + dates.length}">— конкуренты —</td></tr>` + comps.map((r) => line(r, metric)).join('') : '');
-  $('s-body').innerHTML = `<section class="card"><div class="card-head"><h2>${esc(g.name)} · ${C} · ${all.length} ASIN</h2><span class="sp"></span>
+  $('s-body').innerHTML = `<section class="card"><div class="card-head"><h2>${esc(g.name)} · ${C} · ${all.length} ASIN</h2>${viewRadio()}<span class="sp"></span>
       <label class="sel">Дней <select id="gd-days">${[8, 14, 30].map((n) => `<option ${n === (S.gdays || 8) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <button class="btn" id="g-ren">Переименовать группу</button><button class="btn" id="o-add">＋ Наш ASIN</button><button class="btn primary" id="c-add2">＋ Конкурент</button></div><div id="o-form"></div>
     <div class="tblwrap"><table class="tbl sheet"><thead>${head}</thead><tbody>${block('BSR', 'bsr')}${block('Оценки', 'reviews')}${block('Рейтинг', 'rating')}${block('Цена', 'price')}</tbody></table></div>
@@ -634,6 +635,7 @@ $('s-body').addEventListener('click', (e) => {
       .then(async () => { S.track = await api('/api/track'); RENDER.runs(S.data); });
     return;
   }
+  const gvb = e.target.closest('[data-gview]'); if (gvb) { S.gview = gvb.dataset.gview; RENDER.competitors(S.data); return; }
   const fo = e.target.closest('[data-fold]'); if (fo) { e.preventDefault(); S.oursOpen = !S.oursOpen; RENDER.competitors(S.data); return; }
   const om = e.target.closest('[data-omv]');
   if (om) {
