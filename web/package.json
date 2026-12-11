@@ -1,6 +1,6 @@
 {
   "name": "merino-ratings-web",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Merino Ratings — быстрый экран рейтингов (читает базу Rating Radar)",
   "main": "src/server.js",
