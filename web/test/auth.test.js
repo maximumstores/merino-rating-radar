@@ -23,3 +23,10 @@ test('пороги статусов как у Amazon', () => {
   assert.strictEqual(status(4.4), 'warn'); assert.strictEqual(status(4.3), 'warn');
   assert.strictEqual(status(4.2), 'risk'); assert.strictEqual(status(null), 'na');
 });
+
+test('конкуренты: ссылки и ASIN разбираются, страна по сайту', () => {
+  const { parseLinks } = require('../src/comp');
+  const r = parseLinks('https://www.amazon.co.uk/Some-Name/dp/B0ABCDEF12?th=1, b0zzzzzzz9 https://www.amazon.de/gp/product/B0QQQQQQQ1 мусор', 'US');
+  assert.deepStrictEqual(r.items, [{ asin: 'B0ABCDEF12', country: 'UK' }, { asin: 'B0ZZZZZZZ9', country: 'US' }, { asin: 'B0QQQQQQQ1', country: 'DE' }]);
+  assert.strictEqual(r.errors.length, 1);
+});
