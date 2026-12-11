@@ -206,13 +206,14 @@ $('c-sib').addEventListener('click', (e) => { const tr = e.target.closest('tr[da
 $('l-rows').addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin; });
 
 // ---------- Остальные разделы ----------
-const S = { key: null, data: null, market: '', grp: '', q: '', onlyChg: true, page: 0, st: '', dir: '', sort: '', days: 14 };
+const S = { country: 'US', track: null, tk: '', key: null, data: null, market: '', grp: '', q: '', onlyChg: true, page: 0, st: '', dir: '', sort: '', days: 14 };
 const SEC = {
+  ours: { title: 'Наши товары', how: 'Наши ASIN по странам и товарным группам — тот же состав, что в PPC Scorecard. Он сам подтягивается из Google-таблицы стока страны: чтобы добавить товар в группу, перенести или убрать — правьте таблицу (кнопка «Изменить в таблице»), сайт подхватит сам. Вариации парента показаны под ним. «В сборе» — Rating Radar собирает рейтинг этого ASIN; «+ в сбор» добавляет его в список сбора.' },
   competitors: { title: 'Конкуренты', how: 'Один список с PPC Scorecard: кого добавили, заменили или убрали здесь — то же самое видно в скоркарде, и наоборот. Добавить: кнопка «+ Добавить конкурента», выберите страну и группу, вставьте ссылки на Amazon. ⇄ — заменить (новый встаёт в ту же группу, старый перестаёт собираться), ✕ — убрать. Наши товары добавить нельзя. Цифры по новому конкуренту появятся после следующего сбора Rating Radar. BSR: меньше — лучше, минус за 7 дней — конкурент вырос в продажах.' },
   daily: { title: 'Динамика по дням', how: 'Рейтинг каждой нашей позиции на последнем замере дня за выбранный период. Цвет — статус (как у Amazon), жирная клетка с подчёркиванием — рейтинг в этот день изменился. По умолчанию показаны только позиции, у которых рейтинг менялся.' },
   forecast: { title: 'Прогноз', how: 'Прогноз рейтинга на 14 дней по истории сборов (расчёт Rating Radar). «Тренд 30 дн» — на сколько рейтинг меняется за месяц при нынешнем темпе. «До риска» — через сколько дней рейтинг опустится до 4.2, если тренд сохранится. Сверху — те, кому до риска ближе всего. Чем меньше дней истории, тем грубее прогноз.' },
   silent: { title: 'Оценки без текста', how: 'Сравниваем все оценки на витрине с отзывами, у которых есть текст. Разница — оценки без текста: так часто приходят 1–2★ после возвратов. Сверху — у кого за неделю пришло больше всего новых оценок без текста. Если рейтинг падает, а отзывов с текстом не прибавилось — почти наверняка это оно.' },
-  runs: { title: 'Сбор и управление', how: 'История сборов Rating Radar: когда шёл, сколько ASIN проверено и у скольких получен рейтинг. Сбор идёт 10 частями одновременно — они сложены в одну строку. Запуск сбора и правка списка ASIN пока остаются в старом дашборде, сюда переедут следующим шагом.' },
+  runs: { title: 'Сбор и управление', how: 'Что Rating Radar собирает по нашим товарам: чайлды и паренты по странам. «+ Добавить в сбор» — вставьте ссылку на наш товар (страна определится сама) или ASIN. ⇄ — заменить (новый встаёт с тем же типом и страной, старый перестаёт собираться), ✕ — убрать из сбора; история замеров при этом остаётся. Ниже — история сборов: сколько ASIN проверено и у скольких получен рейтинг (10 частей одного сбора сложены в строку). Время автосбора пока задаётся в старом дашборде.' },
   activity: { title: 'Активность', how: 'Кто заходил в Merino Ratings и старый дашборд Rating Radar, сколько раз и когда последний. Ниже — люди по дням за 30 дней и какие разделы открывают. Админы отмечены.' },
 };
 const by = (k, dir = 1) => (x, y) => { const a1 = x[k], b1 = y[k]; if (a1 == null && b1 == null) return 0; if (a1 == null) return 1; if (b1 == null) return -1; return (typeof a1 === 'string' ? a1.localeCompare(b1) : a1 - b1) * dir; };
@@ -247,6 +248,24 @@ function paged(rows) {
 function tbl(head, body, cls = '') { return `<table class="tbl ${cls}"><thead><tr>${head}</tr></thead><tbody>${body || '<tr><td colspan="20" class="empty">Нет данных</td></tr>'}</tbody></table>`; }
 
 const RENDER = {
+  ours(d) {
+    const base = d.rows;
+    let rows = stf(grf(qf(base)));
+    if (S.dir === 'off') rows = rows.filter((r) => !r.tracked); else if (S.dir === 'nodata') rows = rows.filter((r) => r.rating == null);
+    $('s-filters').hidden = false;
+    const src = d.source?.url ? `<a class="btn" href="${esc(d.source.url)}" target="_blank" rel="noopener">Изменить в таблице ↗</a>` : '<span class="sub">таблица для страны не подключена (скоркард → «Загрузка»)</span>';
+    $('s-filters').innerHTML = `<div class="frow"><input type="search" id="s-q" placeholder="ASIN или парент" value="${esc(S.q)}">${grpSelect(base)}${src}</div>`
+      + `<div class="frow"><span class="flabel">Страна</span><div class="chips">${d.countries.map((x) => `<button class="chip ${x.c === d.country ? 'on' : ''}" data-oc="${x.c}">${x.c}<small>${fmt(x.n)}</small></button>`).join('')}</div></div>`
+      + stChips(base)
+      + `<div class="frow"><span class="flabel">Сбор</span><div class="chips">${chips([['', 'Все', base.length], ['off', 'Не в сборе', base.filter((r) => !r.tracked).length], ['nodata', 'Нет рейтинга', base.filter((r) => r.rating == null).length]], S.dir || '', 'dir')}</div></div>`;
+    const ng = new Set(base.map((r) => r.grp)).size;
+    $('s-sub').textContent = `${d.country} · ${fmt(rows.length)} ASIN · групп ${ng}` + (d.source?.last_change ? ` · таблица менялась ${ago(d.source.last_change)}` : '');
+    $('s-body').innerHTML = tbl('<th>ASIN</th><th>Тип</th><th>Группа</th><th class="num">Рейтинг</th><th class="num">Оценок</th><th class="num">BSR</th><th>Сбор</th>',
+      paged(rows).map((p) => `${trA(p)}<td>${asinCell({ ...p, grp: null })}</td><td>${p.kind === 'parent' ? 'парент' : p.explicit ? 'чайлд' : '<span class="sub">вариация</span>'}</td><td>${esc(p.grp || '—')}</td>
+        <td class="num">${pill(p.status, p.rating)}</td><td class="num">${fmt(p.reviews)}</td><td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td>
+        <td>${p.tracked ? '<span class="tag">в сборе</span>' : `<a href="#" class="addtrack" data-ta="${esc(p.asin)}" data-tm="${esc(d.country)}" data-tk="${p.kind === 'parent' ? 'parent' : 'child'}">+ в сбор</a>`}</td></tr>`).join(''));
+    bindQ('ours'); bindGrp('ours');
+  },
   competitors(d) {
     let rows = d.rows.filter((r) => !S.market || r.market === S.market);
     const g = {}; for (const r of rows) g[r.grp || '—'] = (g[r.grp || '—'] || 0) + 1;
@@ -333,8 +352,20 @@ const RENDER = {
     const auto = d.settings.auto_enabled == null ? '—' : ['1', 'true', 'on', 'yes'].includes(String(d.settings.auto_enabled).toLowerCase()) ? `включён, ${esc(d.settings.auto_time || '')} (Киев)` : 'выключен';
     $('s-sub').textContent = '';
     $('s-top').innerHTML = `<div class="tiles">${tile('', 'Автосбор', auto, 'время задаётся в дашборде')}${tile('', 'В списке', fmt((t.child || 0) + (t.parent || 0)), `чайлды ${fmt(t.child || 0)} · паренты ${fmt(t.parent || 0)}`)}${d.runs[0] ? tile('', 'Последний сбор', ago(d.runs[0].started_at), `с рейтингом ${fmt(d.runs[0].ok)} из ${fmt(d.runs[0].asins)}`) : ''}</div>`;
-    $('s-body').innerHTML = tbl('<th>Начало (Киев)</th><th>Конец</th><th class="num">Проверено</th><th class="num">С рейтингом</th><th class="num">Доля</th><th class="num">Частей</th><th>Статус</th>',
-      d.runs.map((r) => `<tr><td>${ago(r.started_at)}</td><td class="sub">${ago(r.finished_at)}</td><td class="num">${fmt(r.asins)}</td><td class="num">${fmt(r.ok)}</td><td class="num">${r.asins ? Math.round((r.ok / r.asins) * 100) + '%' : '—'}</td><td class="num">${r.shards}</td><td>${esc(r.status)}</td></tr>`).join(''));
+    const T = (S.track?.rows || []);
+    const tk = T.filter((r) => (!S.tk || r.kind === S.tk) && (!S.market || r.market === S.market) && (!S.q || r.asin.includes(S.q.trim().toUpperCase()) || String(r.parent || '').includes(S.q.trim().toUpperCase())));
+    const mk = {}; for (const r of T) mk[r.market] = (mk[r.market] || 0) + 1;
+    $('s-body').innerHTML = `<section class="card"><div class="card-head"><h2>Что собираем по нашим · ${fmt(T.length)}</h2></div>
+      <div class="frow pad"><input type="search" id="s-q" placeholder="ASIN или парент" value="${esc(S.q)}"><button class="btn primary" id="t-add">+ Добавить в сбор</button></div>
+      <div class="frow pad"><span class="flabel">Тип</span><div class="chips">${chips([['', 'Все', T.length], ['child', 'Чайлды', T.filter((r) => r.kind === 'child').length], ['parent', 'Паренты', T.filter((r) => r.kind === 'parent').length]], S.tk, 'tk')}</div></div>
+      <div class="frow pad"><span class="flabel">Страна</span><div class="chips">${chips([['', 'Все', T.length]].concat(Object.entries(mk).sort((x, y) => y[1] - x[1]).map(([k, n]) => [k, k, n])), S.market, 'm')}</div></div>
+      <div id="t-form"></div>
+      ${tbl('<th>ASIN</th><th>Тип</th><th>Страна</th><th class="num">Рейтинг</th><th>Последний замер</th><th></th>',
+        paged(tk).map((p) => `${trA(p)}<td>${asinCell(p)}</td><td>${p.kind === 'parent' ? 'парент' : 'чайлд'}</td><td>${esc(p.market)}</td><td class="num">${pill(p.status, p.rating)}</td><td class="sub">${ago(p.updated)}</td>
+          <td class="acts"><a href="#" class="ic" title="Заменить на другой ASIN" data-trep="${esc(p.asin)}" data-tm="${esc(p.market)}">⇄</a><a href="#" class="ic" title="Убрать из сбора (история останется)" data-tdel="${esc(p.asin)}">✕</a></td></tr>`).join(''))}</section>
+      <section class="card"><div class="card-head"><h2>История сборов</h2></div>` + tbl('<th>Начало (Киев)</th><th>Конец</th><th class="num">Проверено</th><th class="num">С рейтингом</th><th class="num">Доля</th><th class="num">Частей</th><th>Статус</th>',
+      d.runs.map((r) => `<tr><td>${ago(r.started_at)}</td><td class="sub">${ago(r.finished_at)}</td><td class="num">${fmt(r.asins)}</td><td class="num">${fmt(r.ok)}</td><td class="num">${r.asins ? Math.round((r.ok / r.asins) * 100) + '%' : '—'}</td><td class="num">${r.shards}</td><td>${esc(r.status)}</td></tr>`).join('')) + '</section>';
+    bindQ('runs'); $('t-add').onclick = () => trackForm({});
   },
   activity(d) {
     $('s-filters').hidden = true; $('s-pager').hidden = true;
@@ -347,6 +378,29 @@ const RENDER = {
       d.users.map((u) => `<tr><td>${esc(u.email)}${u.admin ? '<span class="tag">админ</span>' : ''}</td><td>${ago(u.last_at)}</td><td class="num">${fmt(u.logins7)}</td><td class="num">${fmt(u.logins)}</td></tr>`).join(''));
   },
 };
+function trackForm({ old, market }) {
+  const f = $('t-form');
+  f.innerHTML = `<div class="cform pad"><div class="frow"><b>${old ? 'Заменить ' + esc(old) : 'Добавить наш товар в сбор'}</b>
+    ${old ? '' : `<label class="sel">Тип <select id="tf-k"><option value="child">чайлд</option><option value="parent">парент</option></select></label>`}
+    <label class="sel">Страна <select id="tf-c">${['US', 'CA', 'UK', 'DE', 'FR', 'IT', 'ES', 'BE', 'NL'].map((c) => `<option ${c === (market || 'US') ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
+    <textarea id="tf-l" rows="2" placeholder="Ссылка на наш товар Amazon (страна определится сама) или ASIN — по одной на строку"></textarea>
+    <div class="frow"><button class="btn primary" id="tf-ok">${old ? 'Заменить' : 'Добавить'}</button><button class="btn" id="tf-x">Отмена</button><span class="sub" id="tf-msg">${old ? 'старый перестанет собираться, история останется' : 'рейтинг появится после следующего сбора'}</span></div></div>`;
+  $('tf-x').onclick = () => { f.innerHTML = ''; };
+  const D2C = { 'com': 'US', 'ca': 'CA', 'co.uk': 'UK', 'de': 'DE', 'fr': 'FR', 'it': 'IT', 'es': 'ES', 'com.be': 'BE', 'nl': 'NL' };
+  $('tf-l').oninput = () => {
+    const found = [...new Set([...$('tf-l').value.matchAll(/amazon\.([a-z.]+?)\//gi)].map((m) => D2C[m[1].toLowerCase()]).filter(Boolean))];
+    if (found.length === 1) { $('tf-c').value = found[0]; $('tf-msg').textContent = `страна по ссылке: ${found[0]}`; }
+  };
+  $('tf-ok').onclick = async () => {
+    const body = { links: $('tf-l').value, market: $('tf-c').value, kind: $('tf-k')?.value, asin: old };
+    const r = await fetch('/api/track/' + (old ? 'replace' : 'add'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { $('tf-msg').innerHTML = `<span class="down">${esc(j.error || 'ошибка').replace(/\n/g, '<br>')}</span>`; return; }
+    S.track = await api('/api/track'); RENDER.runs(S.data);
+    $('s-top').insertAdjacentHTML('beforeend', `<div class="done-note ok">Готово: ${esc((j.added || []).join(', '))}. Рейтинг появится после следующего сбора.</div>`);
+  };
+  f.scrollIntoView({ block: 'center' });
+}
 async function compForm({ country, grp, old }) {
   const top = $('s-top');
   const countries = ['US', 'CA', 'UK', 'DE', 'FR', 'IT', 'ES'];
@@ -379,19 +433,40 @@ async function compForm({ country, grp, old }) {
   };
   window.scrollTo(0, 0);
 }
-const URL_OF = { competitors: '/api/comp', daily: '/api/s/daily', forecast: '/api/s/forecast', silent: '/api/s/silent', runs: '/api/s/runs', activity: '/api/s/activity' };
+const URL_OF = {
+  ours: '/api/ours', competitors: '/api/comp', daily: '/api/s/daily', forecast: '/api/s/forecast', silent: '/api/s/silent', runs: '/api/s/runs', activity: '/api/s/activity' };
 async function loadSec(key) {
   if (S.key !== key) Object.assign(S, { key, data: null, market: '', grp: '', q: '', page: 0, st: '', dir: '', sort: '' });
   $('s-title').textContent = SEC[key].title; $('s-how').textContent = SEC[key].how; $('s-top').innerHTML = ''; $('s-sub').textContent = 'загрузка…';
   $('s-filters').hidden = true; $('s-pager').hidden = true; $('s-body').innerHTML = '<div class="empty"><span class="skeleton">загрузка данных</span></div>';
-  try { S.data = await api(URL_OF[key] + (key === 'daily' ? '?days=' + S.days : '')); RENDER[key](S.data); } catch (e) { $('s-body').innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; $('s-sub').textContent = ''; }
+  try { S.data = await api(URL_OF[key] + (key === 'daily' ? '?days=' + S.days : key === 'ours' ? '?country=' + S.country : '')); if (key === 'runs') S.track = await api('/api/track'); RENDER[key](S.data); } catch (e) { $('s-body').innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; $('s-sub').textContent = ''; }
 }
 $('s-filters').addEventListener('click', (e) => {
+  const oc = e.target.closest('[data-oc]');
+  if (oc) { S.country = oc.dataset.oc; S.grp = ''; S.page = 0; loadSec('ours'); return; }
   const m = e.target.closest('[data-m]'); const g = e.target.closest('[data-g]'); const st = e.target.closest('[data-st]'); const dr = e.target.closest('[data-dir]');
   if (m) { S.market = m.dataset.m; S.grp = ''; } else if (g) S.grp = g.dataset.g; else if (st) S.st = st.dataset.st; else if (dr) S.dir = dr.dataset.dir; else return;
   S.page = 0; RENDER[S.key](S.data);
 });
 $('s-body').addEventListener('click', (e) => {
+  const tkc = e.target.closest('[data-tk]:not(a)'); if (tkc) { S.tk = tkc.dataset.tk; S.page = 0; RENDER.runs(S.data); return; }
+  const mkc = S.key === 'runs' && e.target.closest('button[data-m]'); if (mkc) { S.market = mkc.dataset.m; S.page = 0; RENDER.runs(S.data); return; }
+  const at = e.target.closest('[data-ta]');
+  if (at) {
+    e.preventDefault(); at.textContent = '…';
+    fetch('/api/track/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ links: at.dataset.ta, market: at.dataset.tm, kind: at.dataset.tk }) })
+      .then((r) => { at.outerHTML = r.ok ? '<span class="tag">в сборе</span>' : '<span class="down">ошибка</span>'; });
+    return;
+  }
+  const trep = e.target.closest('[data-trep]'); if (trep) { e.preventDefault(); trackForm({ old: trep.dataset.trep, market: trep.dataset.tm }); return; }
+  const tdel = e.target.closest('[data-tdel]');
+  if (tdel) {
+    e.preventDefault();
+    if (tdel.dataset.sure !== '1') { tdel.dataset.sure = '1'; tdel.textContent = 'убрать?'; tdel.classList.add('down'); return; }
+    fetch('/api/track/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ asin: tdel.dataset.tdel }) })
+      .then(async () => { S.track = await api('/api/track'); RENDER.runs(S.data); });
+    return;
+  }
   const rep = e.target.closest('[data-rep]'); if (rep) { e.preventDefault(); compForm({ country: rep.dataset.cm, grp: rep.dataset.cg, old: rep.dataset.rep }); return; }
   const del = e.target.closest('[data-del]');
   if (del) {
