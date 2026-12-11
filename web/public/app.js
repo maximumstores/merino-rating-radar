@@ -277,6 +277,12 @@ const RENDER = {
     const put = (r, side) => { if (!r.grp) return; const k = gnorm(r.grp); const g = G.get(k) || G.set(k, { name: r.grp, ours: [], comps: [] }).get(k); if (side === 'ours') g.name = r.grp; g[side].push(r); };
     for (const r of ours || []) put(r, 'ours');
     for (const r of comps) put(r, 'comps');
+    // Наш бренд в списке конкурентов (Merino.tech) — это наши: показываем в «Наших», не в конкурентах
+    for (const x of G.values()) {
+      for (const r of x.comps) r.our = isOurBrand(r);
+      const mine = x.comps.filter((r) => r.our);
+      if (mine.length) { const have = new Set(x.ours.map((r) => r.asin)); x.ours = x.ours.concat(mine.filter((r) => !have.has(r.asin)).map((r) => ({ ...r, fromComp: true, kind: 'child' }))); x.comps = x.comps.filter((r) => !r.our); }
+    }
     const list = [...G.values()].sort((x, y) => (y.ours.length && y.comps.length) - (x.ours.length && x.comps.length) || x.name.localeCompare(y.name));
     if (!S.grp || !G.has(gnorm(S.grp))) S.grp = list[0]?.name || '';
     const g = G.get(gnorm(S.grp)) || { name: S.grp, ours: [], comps: [] };
@@ -289,21 +295,20 @@ const RENDER = {
     $('s-pager').hidden = true;
     $('s-sub').textContent = `${C} · групп ${list.length} · цифры у группы: наших·конкурентов`;
     // Сравнение: наш лучший против сильнейшего (у конкурентов — с 20+ оценками)
-    for (const r of g.comps) r.our = isOurBrand(r);
     const solid = g.comps.filter((r) => !r.our && (r.reviews || 0) >= 20);
     const best = (xs, k, hi) => xs.filter((x) => x[k] != null).reduce((a, b) => (!a || (hi ? b[k] > a[k] : b[k] < a[k]) ? b : a), null);
     const cmp = (label, k, hi, f) => { const o = best(g.ours, k, hi); const c = best(solid, k, hi); const lag = o && c && (hi ? o[k] < c[k] : o[k] > c[k]);
       return `<div class="tile ${lag ? 'warn' : o && c ? 'ok' : ''}"><div class="l">${label}</div><div class="v">${o ? f(o[k]) : '—'} <span class="sub">против ${c ? f(c[k]) : '—'}</span></div><div class="s">${o ? 'наш ' + esc(o.asin) : 'наших с цифрами нет'}${c ? ' · ' + esc(c.brand || c.asin) : ''}</div></div>`; };
     const ourRow = (p) => `${trA(p)}<td>${asinCell({ ...p, grp: null })}</td><td>${p.kind === 'parent' ? 'парент' : p.parent ? '<span class="sub">вариация</span>' : 'чайлд'}</td>
-      <td class="num">${p.rating != null ? pill(p.status, p.rating) : '<span class="tag">' + (p.tracked ? 'ждёт сбора' : 'не в сборе') + '</span>'}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td><td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td>
-      <td class="acts"><a href="#" class="ic" title="Перенести в другую группу" data-omv="${esc(p.asin)}" data-ok="${esc(p.kind)}">↦</a><a href="#" class="ic" title="Убрать из группы и из сбора" data-odel="${esc(p.asin)}">✕</a></td></tr>`;
+      <td class="num">${p.rating != null ? pill(p.status, p.rating) : '<span class="tag">' + (p.tracked || p.fromComp ? 'ждёт сбора' : 'не в сборе') + '</span>'}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td><td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td>
+      <td class="acts">${p.fromComp ? `<a href="#" class="ic" title="Сменить группу" data-ga="${esc(p.asin)}" data-gc="${esc(p.market)}" data-gg="${esc(p.grp || '')}">↦</a><a href="#" class="ic" title="Убрать" data-del="${esc(p.asin)}" data-cm="${esc(p.market)}">✕</a>` : `<a href="#" class="ic" title="Перенести в другую группу" data-omv="${esc(p.asin)}" data-ok="${esc(p.kind)}">↦</a><a href="#" class="ic" title="Убрать из группы и из сбора" data-odel="${esc(p.asin)}">✕</a>`}</td></tr>`;
     const price = (v) => { const m = String(v || '').match(/^[^\d]*[\d.,\s]+/); return m ? m[0].trim() : '—'; };
     const compRow = (p) => `${trA(p)}<td>${asinCell(p)}</td><td title="${esc(p.title || '')}">${esc(p.brand || '—')}</td>
       <td class="num">${p.collected ? pill(p.status, p.rating) : '<span class="tag">ждёт сбора</span>'}</td><td class="num ${dcls(p.d7)}">${signed(p.d7)}</td><td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td><td class="num">${p.bsr ? '#' + fmt(p.bsr) : '—'}</td><td title="${esc(p.price || '')}">${esc(price(p.price))}</td>
       <td class="acts"><a href="#" class="ic" title="Сменить группу" data-ga="${esc(p.asin)}" data-gc="${esc(p.market)}" data-gg="${esc(p.grp || '')}">↦</a><a href="#" class="ic" title="Заменить" data-rep="${esc(p.asin)}" data-cm="${esc(p.market)}" data-cg="${esc(p.grp || '')}">⇄</a><a href="#" class="ic" title="Убрать" data-del="${esc(p.asin)}" data-cm="${esc(p.market)}">✕</a></td></tr>`;
     if (!list.length && !g.name) { $('s-body').innerHTML = ours ? '<div class="empty">В этой стране групп нет. Нажмите «＋ Новая группа».</div>' : $('s-body').innerHTML; bindGroupTop(C, g); return; }
     const so = [...g.ours].sort((x, y) => (x.bsr ?? 1e12) - (y.bsr ?? 1e12)); const sc = [...g.comps].sort((x, y) => (y.our - x.our) || (x.bsr ?? 1e12) - (y.bsr ?? 1e12));
-    if (S.gview === 'dates') { renderDates(C, g, so.concat(sc.filter((r) => r.our)), sc.filter((r) => !r.our)); bindGroupTop(C, g); return; }
+    if (S.gview === 'dates') { renderDates(C, g, so, sc); bindGroupTop(C, g); return; }
     $('s-body').innerHTML = `<div class="tiles">${cmp('Рейтинг', 'rating', true, (v) => r2(v))}${cmp('BSR', 'bsr', false, (v) => '#' + fmt(v))}${cmp('Оценок', 'reviews', true, (v) => fmt(v))}</div>
       <section class="card"><div class="card-head"><h2>Наши · ${esc(g.name)} · ${g.ours.length}</h2><span class="sp"></span><button class="btn" id="g-ren">Переименовать группу</button><button class="btn primary" id="o-add">＋ Наш ASIN</button></div><div id="o-form"></div>
         ${ours ? tbl('<th>ASIN</th><th>Тип</th><th class="num">Рейтинг</th><th class="num">7 дн</th><th class="num">+ оценок</th><th class="num">Оценок</th><th class="num">BSR</th><th></th>', so.map(ourRow).join('')) : '<div class="empty"><span class="skeleton">загрузка</span></div>'}</section>
@@ -490,8 +495,9 @@ function bindGroupTop(C, g) {
     $('rn-ok').onclick = async () => {
       const name = $('rn-n').value.trim(); if (!name) return;
       try {
-        if (g.ours.length) await post('/api/groups/ours/move', { country: C, grp: name, items: g.ours.filter((r) => !r.parent).map((r) => ({ asin: r.asin, kind: r.kind })) });
-        if (g.comps.length) await post('/api/comp/group', { grp: name, items: g.comps.map((r) => ({ country: r.market, asin: r.asin })) });
+        const own = g.ours.filter((r) => !r.parent && !r.fromComp); const cl = g.comps.concat(g.ours.filter((r) => r.fromComp));
+        if (own.length) await post('/api/groups/ours/move', { country: C, grp: name, items: own.map((r) => ({ asin: r.asin, kind: r.kind })) });
+        if (cl.length) await post('/api/comp/group', { grp: name, items: cl.map((r) => ({ country: r.market, asin: r.asin })) });
         S.grp = name; await reloadGroups();
       } catch (e) { $('rn-msg').innerHTML = `<span class="down">${esc(e.message)}</span>`; }
     };
