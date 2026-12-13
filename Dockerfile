@@ -7,6 +7,7 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 RUNNER=cloudrun
 COPY requirements.txt ./
 RUN pip install -r requirements.txt
 COPY *.py ./
+COPY tests ./tests
 COPY .streamlit/config.toml ./.streamlit/config.toml
 RUN useradd -m app && chown -R app /app
 USER app
