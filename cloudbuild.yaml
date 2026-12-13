@@ -11,6 +11,9 @@ substitutions:
   _GOOGLE_CLIENT_ID: 815898179627-suravogfkeif47sp63pjap2h0n0lvil3.apps.googleusercontent.com
   _WEB_HOST: ratings.maximumstores.online
   _WEB_RUN_HOST: ratings-2nvt6butba-ew.a.run.app
+  # Каталог наших ASIN из витрины хаба (раздел «Рейтинги»): какие рынки собирать. Пусто — выключен, ALL — все.
+  # Пробный этап — только UK (734 активных ASIN); после проверки времени и расхода — ALL.
+  _CATALOG_MARKETS: UK
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -23,7 +26,7 @@ steps:
   - id: smoke
     name: gcr.io/cloud-builders/docker
     entrypoint: bash
-    args: [-c, "docker run --rm ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/rating-radar:$COMMIT_SHA python -c \"import ast,sys; [ast.parse(open(f).read()) for f in ['app.py','gcp_run.py','cloudrun.py','radar_scheduled.py','collector.py','notifier.py','forecast.py','comp_report.py']]; print('ok')\""]
+    args: [-c, "docker run --rm ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/rating-radar:$COMMIT_SHA python -c \"import ast,sys; [ast.parse(open(f).read()) for f in ['app.py','gcp_run.py','cloudrun.py','radar_scheduled.py','collector.py','notifier.py','forecast.py','comp_report.py','catalog.py']]; print('ok')\" && docker run --rm ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/rating-radar:$COMMIT_SHA python -m unittest discover tests"]
 
   - id: push
     name: gcr.io/cloud-builders/docker
@@ -80,6 +83,7 @@ steps:
             --tasks="$$2" --parallelism="$$2" --max-retries=0 --task-timeout="$$3" --cpu=1 --memory=1Gi \
             --labels=app=rating-radar,commit=$SHORT_SHA \
             --set-cloudsql-instances=${_SQL_INSTANCE} \
+            --set-env-vars=RADAR_CATALOG_MARKETS=${_CATALOG_MARKETS} \
             --set-secrets=DATABASE_URL=rr-database-url:latest,SCRAPINGDOG_API_KEY=SCRAPINGDOG_API_KEY:latest,/secrets/rr-env/env=rr-env:latest
         }
         deploy rr-collect 10 2h  collect

@@ -4,6 +4,8 @@
     python cloudrun.py finish    — после сбора: «последнее по ASIN», прогноз, алерты по портфелям, сводка по конкурентам
     python cloudrun.py bot       — команды Telegram-ботов (/start и др.)
     python cloudrun.py tick      — раз в 30 мин: если пришло время автосбора из настроек дашборда — запускает rr-collect
+                                   (перед этим обновляет каталог наших ASIN из витрины хаба)
+    python cloudrun.py catalog   — только обновить каталог
 
 Секреты: DATABASE_URL и SCRAPINGDOG_API_KEY — переменными из Secret Manager; токены Telegram-ботов — одним
 секретом rr-env (строки KEY=VALUE), смонтированным файлом /secrets/rr-env/env. Значения нигде не печатаются.
@@ -88,11 +90,24 @@ def tick():
         # «running» младше 2 часов — сбор идёт; старше — прогон оборвался, можно запускать заново
         if last[1] == "running" and (now - last[0].astimezone(tz)).total_seconds() < 7200:
             print("идёт сбор"); return 0
+    sync_catalog()
     ok, msg = gcp_run.run_collect(scope="all", force=True)
     print(msg)
     return 0 if ok else 1
 
 
+def sync_catalog():
+    """Перед сбором обновляет каталог наших ASIN из витрины хаба. Ошибка не мешает сбору: остаётся прошлый каталог."""
+    try:
+        import catalog
+        if catalog.markets_setting() is None:
+            print("каталог выключен (RADAR_CATALOG_MARKETS пуст)"); return 0
+        print("каталог:", catalog.sync(), flush=True)
+    except Exception as e:
+        print("каталог не обновился:", str(e)[:300], flush=True)
+    return 0
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "collect"
-    sys.exit({"collect": collect, "finish": finish, "bot": bot, "tick": tick}[mode]())
+    sys.exit({"collect": collect, "finish": finish, "bot": bot, "tick": tick, "catalog": sync_catalog}[mode]())

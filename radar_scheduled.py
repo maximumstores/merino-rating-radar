@@ -73,7 +73,7 @@ def markets_map():
 def build_targets(scope="all"):
     """Что собирать: [(asin, market)].
 
-    scope: all | child | parent | competitor | scorecard — чтобы можно было гонять
+    scope: all | child | parent | competitor | scorecard | catalog — чтобы можно было гонять
     портфели и конкурентов по отдельности, не тратя запросы на всё сразу.
     """
     mk = markets_map()
@@ -140,6 +140,22 @@ def build_targets(scope="all"):
         except Exception as e:
             print("конкуренты скоркарда не прочитались:", e, flush=True)
 
+    # Каталог наших ASIN из витрины хаба (раздел «Рейтинги»): рынок × ASIN. Какие рынки — RADAR_CATALOG_MARKETS.
+    # Всё, что набрано выше, пишется в старые таблицы (LEGACY_KEYS); пары только из каталога — в rating_daily.
+    LEGACY_KEYS.update(seen)
+    if scope in ("all", "catalog"):
+        try:
+            import catalog
+            n = 0
+            for a, m in catalog.targets():
+                CATALOG_KEYS.add((a, m))
+                if (a, m) not in seen:
+                    seen.add((a, m)); targets.append((a, m)); n += 1
+            if CATALOG_KEYS:
+                print(f"каталог: {len(CATALOG_KEYS)} позиций, новых к сбору +{n}", flush=True)
+        except Exception as e:
+            print("каталог не прочитался:", e, flush=True)
+
     return targets
 
 
@@ -155,6 +171,8 @@ def pick_shard(pairs, shard, shards):
 
 BATCH_SIZE = int(os.environ.get("RADAR_BATCH", "50"))
 COMP_KEYS = set()   # (asin, market) конкурентов этого прогона — справку пишем только по ним
+CATALOG_KEYS = set()   # (asin, market) из каталога — замеры идут в rating_daily
+LEGACY_KEYS = set()    # (asin, market) из старых списков — замеры идут в asin_metrics, как раньше
 
 
 def save_comp_info(rows):
@@ -197,7 +215,7 @@ def collect_one(asin, market):
         res["_market"] = market
         return res
     except Exception as e:
-        return {"asin": asin, "source": "none", "rating": None, "count": None,
+        return {"asin": asin, "source": "none", "rating": None, "count": None, "_market": market,
                 "hist": {}, "image_url": None, "bsr": None, "note": f"ошибка: {e}"[:200]}
 
 
@@ -228,10 +246,18 @@ def run(shard=0, shards=1, scope="all"):
         nonlocal buffer
         if not buffer:
             return
+        # старые таблицы держат одну строку на ASIN без страны — туда идут только позиции старых списков
+        legacy = [d for d in buffer if not CATALOG_KEYS or (d.get("asin"), d.get("_market")) in LEGACY_KEYS]
         try:
-            save_batch(buffer)
+            save_batch(legacy)
         except Exception as e:
-            print(f"  пачка не сохранилась ({len(buffer)}): {e}", flush=True)
+            print(f"  пачка не сохранилась ({len(legacy)}): {e}", flush=True)
+        if CATALOG_KEYS:
+            try:
+                import catalog
+                catalog.save_daily(buffer, CATALOG_KEYS)
+            except Exception as e:
+                print(f"  каталог: пачка не сохранилась ({len(buffer)}): {e}", flush=True)
         save_comp_info(buffer)
         buffer = []
 
@@ -271,7 +297,7 @@ def notify():
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--shard", type=int, default=0)
-    ap.add_argument("--scope", default="all", choices=["all", "child", "parent", "competitor", "scorecard"],
+    ap.add_argument("--scope", default="all", choices=["all", "child", "parent", "competitor", "scorecard", "catalog"],
                     help="что собирать: весь список или только один срез")
     ap.add_argument("--shards", type=int, default=1)
     ap.add_argument("--force", action="store_true", help="не проверять время и факт сбора")
