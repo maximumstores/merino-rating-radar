@@ -214,6 +214,7 @@ const SEC = {
   forecast: { title: 'Прогноз', how: 'Прогноз рейтинга на 14 дней по истории сборов (расчёт Rating Radar). «Тренд 30 дн» — на сколько рейтинг меняется за месяц при нынешнем темпе. «До риска» — через сколько дней рейтинг опустится до 4.2, если тренд сохранится. Сверху — те, кому до риска ближе всего. Чем меньше дней истории, тем грубее прогноз.' },
   silent: { title: 'Оценки без текста', how: 'Сравниваем все оценки на витрине с отзывами, у которых есть текст. Разница — оценки без текста: так часто приходят 1–2★ после возвратов. Сверху — у кого за неделю пришло больше всего новых оценок без текста. Если рейтинг падает, а отзывов с текстом не прибавилось — почти наверняка это оно.' },
   runs: { title: 'Сбор и управление', how: 'Что Rating Radar собирает по нашим товарам: чайлды и паренты по странам. «+ Добавить в сбор» — вставьте ссылку на наш товар (страна определится сама) или ASIN. ⇄ — заменить (новый встаёт с тем же типом и страной, старый перестаёт собираться), ✕ — убрать из сбора; история замеров при этом остаётся. Ниже — история сборов: сколько ASIN проверено и у скольких получен рейтинг (10 частей одного сбора сложены в строку). Время автосбора пока задаётся в старом дашборде.' },
+  ratings: { title: 'Рейтинги', how: 'Все наши ASIN по странам и магазинам. Список товаров каждую ночь берётся из Amazon (через копию DataDoe в хабе): новый ASIN появляется здесь сам и сразу попадает в сбор, ничего добавлять вручную не нужно. Рейтинг, число оценок, BSR и цена снимаются раз в сутки ночью по каждой стране отдельно и сохраняются — так копится история по дням. Сверху — сводка по странам: нажмите страну, чтобы отфильтровать список. В списке сначала идут позиции, у которых рейтинг упал за 7 дней, потом самые низкие. «Δ 7 дн» появится, когда накопится неделя сборов. Нажмите на строку — замеры по дням. Группа — из конфига PPC Scorecard.' },
   activity: { title: 'Активность', how: 'Кто заходил в Merino Ratings и старый дашборд Rating Radar, сколько раз и когда последний. Ниже — люди по дням за 30 дней и какие разделы открывают. Админы отмечены.' },
 };
 const by = (k, dir = 1) => (x, y) => { const a1 = x[k], b1 = y[k]; if (a1 == null && b1 == null) return 0; if (a1 == null) return 1; if (b1 == null) return -1; return (typeof a1 === 'string' ? a1.localeCompare(b1) : a1 - b1) * dir; };
@@ -603,13 +604,88 @@ async function compForm({ country, grp, old }) {
   };
   window.scrollTo(0, 0);
 }
+// ---------- Рейтинги: каталог наших ASIN по странам и магазинам (фильтры считает сервер) ----------
+const RF = { market: '', store: '', kind: '', st: '', chg: '', grp: '', q: '', page: 0, open: '' };
+const ratingsUrl = () => '/api/ratings?' + ['market', 'store', 'kind', 'st', 'chg', 'grp', 'q', 'page'].filter((k) => RF[k] !== '' && RF[k] !== 0).map((k) => k + '=' + encodeURIComponent(RF[k])).join('&');
+const rfChips = (list, cur, dim) => list.map(([v, n, cnt]) => `<button class="chip ${cur === v ? 'on' : ''}" data-rf="${dim}" data-v="${esc(v)}">${esc(n)}${cnt != null ? `<small>${fmt(cnt)}</small>` : ''}</button>`).join('');
+const dm = (d) => (d ? d.slice(8, 10) + '.' + d.slice(5, 7) : '—');
+const KIND = { child: 'Чайлд', parent: 'Парент' };
+async function reloadRatings(keepFocus) {
+  try { S.data = await api(ratingsUrl()); RENDER.ratings(S.data); } catch (e) { $('s-body').innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; }
+  if (keepFocus) { const n = $('rf-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }
+}
+RENDER.ratings = (d) => {
+  const t = d.tiles; const pct = (n) => (t.n ? Math.round((n / t.n) * 100) + '% позиций' : '');
+  $('s-sub').textContent = d.all
+    ? `все наши ASIN по странам и магазинам · ${d.collected ? 'сбор ' + new Date(d.collected).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }) : 'сбора ещё не было'}`
+    : 'каталог ещё не загружен';
+  if (!d.all) { $('s-filters').hidden = true; $('s-top').innerHTML = ''; $('s-pager').hidden = true; $('s-body').innerHTML = '<div class="empty">Список товаров ещё не загружен из Amazon. Он подтягивается ночью, перед сбором рейтингов.</div>'; return; }
+  $('s-top').innerHTML = `<div class="tiles">`
+    + tile('', 'Позиций', fmt(t.n), `чайлдов ${fmt(t.childs)} · парентов ${fmt(t.parents)}`)
+    + tile('', 'Средний рейтинг', t.avg == null ? '—' : r2(t.avg), 'по позициям с рейтингом')
+    + tile('ok', 'ОК · 4.5 и выше', fmt(t.ok), pct(t.ok))
+    + tile('warn', 'Внимание · 4.3–4.4', fmt(t.warn), pct(t.warn))
+    + tile('risk', 'Риск · 4.2 и ниже', fmt(t.risk), pct(t.risk))
+    + tile('', 'Нет рейтинга', fmt(t.na), 'новые, без оценок или ещё не собраны')
+    + `</div><section class="card" style="margin:14px 0"><div class="card-head"><h2>По странам</h2><span class="sub">нажмите страну, чтобы отфильтровать список ниже</span></div><div class="scroll">`
+    + tbl('<th>Страна</th><th class="num">ASIN</th><th class="num">Ср. рейтинг</th><th class="num">≥4.5</th><th class="num">4.3–4.4</th><th class="num">≤4.2</th><th class="num">нет рейтинга</th><th>Последний замер</th>',
+      d.summary.map((x) => `<tr data-rf="market" data-v="${esc(x.market)}" title="Показать только ${esc(x.market)}"${d.filter.market === x.market ? ' class="ours"' : ''}><td><b>${esc(x.market)}</b></td><td class="num">${fmt(x.n)}</td><td class="num">${x.avg == null ? '—' : r2(x.avg)}</td><td class="num"><span class="pill ok">${fmt(x.ok)}</span></td><td class="num"><span class="pill warn">${fmt(x.warn)}</span></td><td class="num"><span class="pill risk">${fmt(x.risk)}</span></td><td class="num"><span class="pill na">${fmt(x.na)}</span></td><td>${dm(x.last)}</td></tr>`).join(''))
+    + '</div></section>';
+  const f = d.filter; const mAll = d.summary.reduce((a, x) => a + x.n, 0); const kAll = (d.kinds.child || 0) + (d.kinds.parent || 0);
+  const sAll = d.st.risk + d.st.warn + d.st.ok + d.st.na;
+  const gSel = d.groups.length > 1 || f.grp ? `<label class="sel">Группа <select id="rf-grp"><option value="">все группы</option>${d.groups.map(([g, n]) => `<option value="${esc(g)}" ${f.grp === g ? 'selected' : ''}>${esc(g)} · ${fmt(n)}</option>`).join('')}</select></label>` : '';
+  $('s-filters').hidden = false;
+  $('s-filters').innerHTML = `<div class="frow"><input type="search" id="rf-q" placeholder="ASIN, парент или название" value="${esc(RF.q)}" style="min-width:260px"><span class="flabel">Тип</span><div class="chips">${rfChips([['', 'Все', kAll], ['child', 'Чайлды', d.kinds.child || 0], ['parent', 'Паренты', d.kinds.parent || 0]], f.kind, 'kind')}</div>${gSel}</div>`
+    + `<div class="frow"><span class="flabel">Страна</span><div class="chips">${rfChips([['', 'Все', mAll]].concat(d.summary.map((x) => [x.market, x.market, x.n])), f.market, 'market')}</div></div>`
+    + `<div class="frow"><span class="flabel">Магазин</span><div class="chips">${rfChips([['', 'Все', null]].concat(d.stores.map(([n, c]) => [n, n, c])), f.store, 'store')}</div></div>`
+    + `<div class="frow"><span class="flabel">Сейчас</span><div class="chips">${rfChips([['', 'Все', sAll], ['risk', 'Риск ≤4.2', d.st.risk], ['warn', 'Внимание 4.3–4.4', d.st.warn], ['ok', 'Норма ≥4.5', d.st.ok], ['na', 'Нет рейтинга', d.st.na]], f.st, 'st')}</div>`
+    + `<span class="flabel">Изменение</span><div class="chips">${rfChips([['', 'Любое', null], ['down', 'Упал за 7 дн', d.chg.down], ['reviews', 'Пришли оценки', d.chg.reviews], ['new', 'Новые ASIN', d.chg.new]], f.chg, 'chg')}</div></div>`;
+  const row = (p) => `<tr data-rrow="${esc(p.market)}|${esc(p.asin)}" title="Показать замеры по дням"><td>${esc(p.market)}</td><td>${p.stores.map(esc).join('<br>') || '—'}</td>`
+    + `<td><div class="who">${p.img ? `<img class="pic" src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="pic"></span>'}<div><a href="${dom(p.market)}/dp/${esc(p.asin)}" target="_blank" rel="noopener" class="mono" title="Открыть на Amazon">${esc(p.asin)} ↗</a>${p.kind === 'parent' ? ' <span class="tag-new">парент</span>' : ''}${p.fresh ? ' <span class="tag-new">новый</span>' : ''}${p.title ? `<div class="sub clip" title="${esc(p.title)}">${esc(p.title)}</div>` : ''}</div></div></td>`
+    + `<td class="num">${p.rating == null ? '<span class="pill na">—</span>' : pill(p.status, p.rating)}</td>`
+    + `<td class="num ${p.d7 == null ? '' : p.d7 < 0 ? 'down' : p.d7 > 0 ? 'up' : ''}">${p.d7 == null ? '—' : (p.d7 > 0 ? '+' : '') + r2(p.d7)}</td>`
+    + `<td class="num">${fmt(p.reviews)}</td><td class="num">${p.new7 == null ? '—' : (p.new7 > 0 ? '+' : '') + fmt(p.new7)}</td>`
+    + `<td class="num ${p.bad != null && p.bad >= 10 ? 'down' : ''}">${p.bad == null ? '—' : p.bad + '%'}</td>`
+    + `<td class="mono">${p.parent ? `<a href="#" data-rf="q" data-v="${esc(p.parent)}" title="Показать всё семейство">${esc(p.parent)}</a>` : '—'}</td><td>${esc(p.grp || '—')}</td>`
+    + `<td class="num">${p.bsr == null ? '—' : '#' + fmt(p.bsr)}</td><td class="num">${esc(p.price || '—')}</td><td>${dm(p.d)}</td></tr>`
+    + (RF.open === p.market + '|' + p.asin ? `<tr class="rhist"><td colspan="13" id="rhist-cell"><span class="skeleton">загрузка замеров</span></td></tr>` : '');
+  const pager = d.pages > 1 ? `<div class="pager"><span>${fmt(d.page * 100 + 1)}–${fmt(Math.min(d.total, (d.page + 1) * 100))} из ${fmt(d.total)}</span><span class="sp"></span>${Array.from({ length: d.pages }, (_, i) => i).filter((i) => i < 3 || i > d.pages - 3 || Math.abs(i - d.page) < 3).map((i) => `<button data-rf="page" data-v="${i}" class="${i === d.page ? 'on' : ''}">${i + 1}</button>`).join('')}</div>` : '';
+  $('s-pager').hidden = true;
+  $('s-body').innerHTML = `<div class="card-head"><h2>Список</h2><span class="sub">${fmt(d.total)} позиций · сначала те, у кого рейтинг упал, потом самые низкие</span></div>`
+    + tbl('<th>Страна</th><th>Магазин</th><th>ASIN</th><th class="num">Рейтинг</th><th class="num" title="Изменение рейтинга за 7 дней">Δ 7 дн</th><th class="num">Оценок</th><th class="num" title="Новых оценок за 7 дней">Δ</th><th class="num" title="Доля оценок 1–2★">1–2★</th><th>Парент</th><th>Группа</th><th class="num">BSR</th><th class="num">Цена</th><th>Замер</th>',
+      d.rows.map(row).join('')) + pager;
+  const qi = $('rf-q'); let tm = null;
+  if (qi) qi.oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => { RF.q = e.target.value.trim(); RF.page = 0; reloadRatings(true); }, 350); };
+  const gs = $('rf-grp'); if (gs) gs.onchange = (e) => { RF.grp = e.target.value; RF.page = 0; reloadRatings(); };
+  if (RF.open) {
+    const [m, a] = RF.open.split('|');
+    api(`/api/ratings/history?market=${encodeURIComponent(m)}&asin=${encodeURIComponent(a)}`).then((h) => {
+      const c = $('rhist-cell'); if (!c) return;
+      c.innerHTML = h.rows.length ? `<div class="sub" style="margin-bottom:6px">Замеры ${esc(a)} на рынке ${esc(m)} по дням, последние сверху</div>` + tbl('<th>Дата</th><th class="num">Рейтинг</th><th class="num">Оценок</th><th class="num">BSR</th><th class="num">Цена</th><th>Источник</th>',
+        h.rows.map((x) => `<tr><td>${dm(x.d)}</td><td class="num">${x.rating == null ? '—' : pill(status(x.rating), x.rating)}</td><td class="num">${fmt(x.reviews)}</td><td class="num">${x.bsr == null ? '—' : '#' + fmt(x.bsr)}</td><td class="num">${esc(x.price || '—')}</td><td>${esc(x.source || '—')}</td></tr>`).join(''), 'mini')
+        : 'Замеров по этой позиции ещё нет — появятся после ночного сбора.';
+    }).catch(() => {});
+  }
+};
+document.getElementById('view-sec').addEventListener('click', (e) => {
+  if (S.key !== 'ratings') return;
+  const b = e.target.closest('[data-rf]');
+  if (b) {
+    e.preventDefault(); const k = b.dataset.rf; const v = b.dataset.v;
+    if (k === 'page') RF.page = Number(v); else { RF[k] = RF[k] === v && k !== 'q' ? '' : v; RF.page = 0; }
+    RF.open = ''; reloadRatings(); if (k === 'page') window.scrollTo(0, 0); return;
+  }
+  if (e.target.closest('a')) return;
+  const tr = e.target.closest('tr[data-rrow]');
+  if (tr) { RF.open = RF.open === tr.dataset.rrow ? '' : tr.dataset.rrow; RENDER.ratings(S.data); }
+});
 const URL_OF = {
-  ours: '/api/ours', competitors: '/api/comp', daily: '/api/s/daily', forecast: '/api/s/forecast', silent: '/api/s/silent', runs: '/api/s/runs', activity: '/api/s/activity' };
+  ratings: '/api/ratings', ours: '/api/ours', competitors: '/api/comp', daily: '/api/s/daily', forecast: '/api/s/forecast', silent: '/api/s/silent', runs: '/api/s/runs', activity: '/api/s/activity' };
 async function loadSec(key) {
   if (S.key !== key) Object.assign(S, { key, data: null, market: '', grp: '', q: '', page: 0, st: '', dir: '', sort: '' });
   $('s-title').textContent = SEC[key].title; $('s-how').textContent = SEC[key].how; $('s-top').innerHTML = ''; $('s-sub').textContent = 'загрузка…';
   $('s-filters').hidden = true; $('s-pager').hidden = true; $('s-body').innerHTML = '<div class="empty"><span class="skeleton">загрузка данных</span></div>';
-  try { S.data = await api(URL_OF[key] + (key === 'daily' ? '?days=' + S.days : key === 'ours' ? '?country=' + S.country : '')); if (key === 'runs') S.track = await api('/api/track'); RENDER[key](S.data); } catch (e) { $('s-body').innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; $('s-sub').textContent = ''; }
+  try { S.data = await api(key === 'ratings' ? ratingsUrl() : URL_OF[key] + (key === 'daily' ? '?days=' + S.days : key === 'ours' ? '?country=' + S.country : '')); if (key === 'runs') S.track = await api('/api/track'); RENDER[key](S.data); } catch (e) { $('s-body').innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; $('s-sub').textContent = ''; }
 }
 $('s-filters').addEventListener('click', (e) => {
   const cm = e.target.closest('[data-cmode]'); if (cm) { S.cmode = cm.dataset.cmode; S.page = 0; RENDER.competitors(S.data); return; }

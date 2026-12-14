@@ -205,3 +205,10 @@ table.sheet tr.ours td a.mono { color: var(--accent); font-weight: 700; }
 table.sheet td.c { font-size: 13px; }
 table.sheet td.ttl { max-width: 190px; } table.sheet td, table.sheet th { padding-left: 10px; padding-right: 10px; }
 b.rk { color: #B42318; font-weight: 700; }
+
+/* раздел «Рейтинги» */
+.tag-new { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--accent-bg, #E8EEFF); color: var(--accent, #2848C8); }
+.clip { max-width: 210px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+tr[data-rrow], tr[data-rf] { cursor: pointer; }
+tr.rhist > td { background: #F8F9FB; padding: 12px 16px; }
+.tbl.mini { width: auto; min-width: 460px; }

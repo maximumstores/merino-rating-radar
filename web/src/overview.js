@@ -10,7 +10,7 @@ const BASE = `
   FROM asin_latest l
   LEFT JOIN asin_dictionary d ON d.asin = l.asin
   WHERE length(l.asin) = 10 AND l.asin NOT IN (SELECT asin FROM competitors WHERE asin IS NOT NULL)`;
-const MARKET = `upper(COALESCE(NULLIF(d.market, ''), NULLIF(l.source, ''), '—'))`;
+const MARKET = `upper(COALESCE(NULLIF(d.market, ''), NULLIF(NULLIF(l.source, ''), 'none'), '—'))`;
 
 function filter(market) {
   if (!market) return { sql: '', params: [] };
