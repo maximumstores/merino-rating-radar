@@ -212,3 +212,11 @@ b.rk { color: #B42318; font-weight: 700; }
 tr[data-rrow], tr[data-rf] { cursor: pointer; }
 tr.rhist > td { background: #F8F9FB; padding: 12px 16px; }
 .tbl.mini { width: auto; min-width: 460px; }
+
+/* Рейтинги: список умещается в экран без прокрутки вбок */
+.tbl.tight th, .tbl.tight td { padding-left: 9px; padding-right: 9px; }
+.tbl.tight th:first-child, .tbl.tight td:first-child { padding-left: 14px; }
+.tbl.tight .clip { max-width: 250px; }
+.tbl.tight td small { font-size: 11px; font-weight: 600; }
+.chip.zero { opacity: .45; }
+@media (max-width: 1400px) { .tbl.tight th, .tbl.tight td { padding-left: 6px; padding-right: 6px; } .tbl.tight .clip { max-width: 170px; } .tbl.tight .who { gap: 8px; } }
