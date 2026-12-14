@@ -142,8 +142,10 @@ def build_targets(scope="all"):
 
     # Каталог наших ASIN из витрины хаба (раздел «Рейтинги»): рынок × ASIN. Какие рынки — RADAR_CATALOG_MARKETS.
     # Всё, что набрано выше, пишется в старые таблицы (LEGACY_KEYS); пары только из каталога — в rating_daily.
+    # Каталог идёт отдельным ночным прогоном (scope=catalog), а не вместе со старыми списками: он в несколько раз
+    # больше, и общий прогон задержал бы утренние рейтинги для Listings и алертов.
     LEGACY_KEYS.update(seen)
-    if scope in ("all", "catalog"):
+    if scope == "catalog":
         try:
             import catalog
             n = 0
@@ -236,7 +238,9 @@ def run(shard=0, shards=1, scope="all"):
     label += "" if scope == "all" else f", только {scope}"
     print(f"старт: {len(tracked)} позиций ({label}), потоков {WORKERS}", flush=True)
 
-    run_id = start_run(len(tracked))
+    # Прогон каталога в журнал сборов не пишется: по журналу автосбор решает «сегодня уже собирали»,
+    # и ночной каталог отменял бы утренний сбор. Время сбора каталога видно по rating_daily.
+    run_id = None if scope == "catalog" else start_run(len(tracked))
     started = time.time()
     ok = done = 0
 
@@ -281,7 +285,8 @@ def run(shard=0, shards=1, scope="all"):
                       f"осталось ~{left / 60:.1f} мин", flush=True)
     flush()
 
-    finish_run(run_id, ok, "done")
+    if run_id is not None:
+        finish_run(run_id, ok, "done")
     print(f"готово: {ok}/{len(tracked)} за {(time.time() - started) / 60:.1f} мин", flush=True)
 
 

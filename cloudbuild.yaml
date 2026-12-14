@@ -12,8 +12,8 @@ substitutions:
   _WEB_HOST: ratings.maximumstores.online
   _WEB_RUN_HOST: ratings-2nvt6butba-ew.a.run.app
   # Каталог наших ASIN из витрины хаба (раздел «Рейтинги»): какие рынки собирать. Пусто — выключен, ALL — все.
-  # Пробный этап — только UK (734 активных ASIN); после проверки времени и расхода — ALL.
-  _CATALOG_MARKETS: UK
+  # Пробный сбор на UK 13.12: 735 позиций за 12–15 минут, все с ответом. С 14.12 — все рынки витрины.
+  _CATALOG_MARKETS: ALL
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -90,6 +90,7 @@ steps:
         deploy rr-finish  1  30m finish
         deploy rr-bot     1  5m  bot
         deploy rr-tick    1  5m  tick
+        deploy rr-catalog 1  10m nightly
 
   - id: deploy-dashboard
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim

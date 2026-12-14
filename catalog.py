@@ -165,14 +165,19 @@ def sync(rows=None, force=False):
     ensure_schema()
     children = clean_rows(fetch_mart() if rows is None else rows)
     active = sum(1 for r in children if r["active"])
+    with_parent = sum(1 for r in children if r["active"] and r["parent_asin"])
     with _conn() as c, c.cursor() as cur:
-        cur.execute("SELECT count(*) FROM catalog_asins WHERE kind = 'child' AND active")
+        cur.execute("SELECT count(*) FROM catalog_asins WHERE parent_asin IS NOT NULL AND active")
         before = cur.fetchone()[0]
-        if not children or (not force and before and active < before * MIN_RATIO):
+        if not children or (not force and before and with_parent < before * MIN_RATIO):
             return {"skipped": True, "before": before, "active": active, "rows": len(children)}
         parents = parent_rows(children)
-        # ASIN, который в одной стране чайлд, в каталоге остаётся чайлдом: парент не перезаписывает его строку
+        # Часть парентов Amazon отдаёт в листингах своей строкой. Такая строка — парент (kind ниже), а не чайлд;
+        # отдельную строку парента для неё не заводим.
+        parent_keys = {(p["market"], p["asin"]) for p in parents}
         child_keys = {(r["market"], r["asin"]) for r in children}
+        for r in children:
+            r["kind"] = "parent" if (r["market"], r["asin"]) in parent_keys else "child"
         parents = [p for p in parents if (p["market"], p["asin"]) not in child_keys]
         extras.execute_values(cur, """
             INSERT INTO catalog_asins (market, asin, kind, parent_asin, title, image_url, stores, store_count, status, active, synced_at, gone_at)
@@ -183,7 +188,7 @@ def sync(rows=None, force=False):
               image_url = COALESCE(EXCLUDED.image_url, catalog_asins.image_url),
               stores = EXCLUDED.stores, store_count = EXCLUDED.store_count,
               status = EXCLUDED.status, active = EXCLUDED.active, synced_at = now(), gone_at = NULL""",
-            [(r["market"], r["asin"], "child", r["parent_asin"], r.get("title"), r.get("image_url"), r.get("stores"),
+            [(r["market"], r["asin"], r["kind"], r["parent_asin"], r.get("title"), r.get("image_url"), r.get("stores"),
               r.get("store_count"), r.get("status"), r["active"]) for r in children]
             + [(p["market"], p["asin"], "parent", None, None, None, p["stores"], p["store_count"], "active", True)
                for p in parents],
@@ -197,7 +202,8 @@ def sync(rows=None, force=False):
             WHERE NOT EXISTS (SELECT 1 FROM _cat_keys k WHERE k.market = c.market AND k.asin = c.asin)
               AND (c.active OR c.gone_at IS NULL)""")
         gone = cur.rowcount
-    return {"skipped": False, "rows": len(children), "active": active, "parents": len(parents), "gone": gone}
+    return {"skipped": False, "rows": len(children), "active": active,
+            "parents": len(parent_keys), "gone": gone}
 
 
 # ---------------------------------------------------------------- что собирать и куда писать
