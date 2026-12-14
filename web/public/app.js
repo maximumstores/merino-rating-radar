@@ -33,7 +33,9 @@ function tile(cls, label, value, sub) {
 function render(d) {
   const t = d.tiles;
   const run = d.run;
-  $('run').textContent = run
+  $('run').textContent = run && run.catalog
+    ? `Все наши чайлды из DataDoe · сбор ${new Date(run.started_at).toLocaleString('ru-RU', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} (Киев) · с рейтингом ${fmt(run.ok)} из ${fmt(run.asins)}`
+    : run
     ? `Сбор ${new Date(run.started_at).toLocaleString('ru-RU', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} (Киев) · с рейтингом ${fmt(run.ok)} из ${fmt(run.asins)}`
     : 'Сборов пока нет';
   const all = t.markets.reduce((a, m) => a + m.n, 0);
@@ -41,13 +43,30 @@ function render(d) {
     .concat(t.markets.map((m) => `<button class="chip ${market === m.m ? 'on' : ''}" data-m="${esc(m.m)}">${esc(m.m)}<small>${fmt(m.n)}</small></button>`)).join('');
   const pct = (n) => (t.total ? Math.round((n / t.total) * 100) + '% портфеля' : '');
   $('tiles').innerHTML = [
-    tile('', 'Позиций', fmt(t.total), `без рейтинга ${fmt(t.na)}`),
+    tile('', d.catalog ? 'Чайлдов' : 'Позиций', fmt(t.total), `без рейтинга ${fmt(t.na)}`),
     tile('', 'Средний рейтинг', r2(t.avg_rating), `с весом по оценкам ${r2(t.wavg)}`),
     tile('ok', 'ОК · 4.5 и выше', fmt(t.ok), pct(t.ok)),
     tile('warn', 'Внимание · 4.3–4.4', fmt(t.warn), pct(t.warn)),
     tile('risk', 'Риск · 4.2 и ниже', fmt(t.risk), pct(t.risk)),
-    tile('', 'Оценок всего', fmt(t.reviews), `${t.reviews_delta >= 0 ? '+' : ''}${fmt(t.reviews_delta)} с прошлого сбора`),
+    tile('', 'Оценок всего', fmt(t.reviews), `${t.reviews_delta >= 0 ? '+' : ''}${fmt(t.reviews_delta)} ${t.delta_days ? `за ${t.delta_days} дней` : 'с прошлого сбора'}`),
   ].join('');
+  $('ov-head').innerHTML = d.catalog
+    ? '<tr><th>Чайлд</th><th>Страна</th><th>Магазин</th><th>Парент · группа</th><th class="num">Рейтинг</th><th class="num">За 7 дней</th><th class="num" title="Новых оценок за 7 дней">Новых</th><th class="num">Оценок</th></tr>'
+    : '<tr><th>Чайлд</th><th>Страна</th><th>Парент</th><th class="num">Рейтинг</th><th class="num">За 7 дней</th><th class="num">Прогноз</th><th class="num">Оценок</th><th>Источник</th></tr>';
+  if (d.catalog) {
+    $('rows').innerHTML = d.problems.length ? d.problems.map((p) => {
+      const dc = p.d7 == null ? 'flat' : p.d7 < 0 ? 'down' : p.d7 > 0 ? 'up' : 'flat';
+      const img = p.img ? `<img class="pic" src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="pic"></span>';
+      return `<tr class="click" data-rasin="${esc(p.asin)}" data-rmarket="${esc(p.market)}" title="Открыть в «Рейтингах» с историей по дням">
+        <td><div class="who">${img}<div><a href="${dom(p.market)}/dp/${esc(p.asin)}" target="_blank" rel="noopener" class="mono">${esc(p.asin)}</a></div></div></td>
+        <td>${esc(p.market)}</td><td class="sub">${(p.stores || []).map(esc).join('<br>') || '—'}</td>
+        <td><span class="mono">${esc(p.parent || '—')}</span>${p.grp ? `<div class="sub">${esc(p.grp)}</div>` : ''}</td>
+        <td class="num"><span class="pill ${p.status}">${r2(p.rating)}</span></td>
+        <td class="num ${dc}">${p.d7 == null ? '—' : (p.d7 > 0 ? '+' : '') + p.d7.toFixed(2)}</td>
+        <td class="num">${p.new7 == null ? '—' : fmt(p.new7)}</td><td class="num">${fmt(p.reviews)}</td></tr>`;
+    }).join('') : '<tr><td colspan="8" class="empty">Проблемных чайлдов нет</td></tr>';
+    return;
+  }
   $('rows').innerHTML = d.problems.length ? d.problems.map((p) => {
     const dc = p.d7 == null ? 'flat' : p.d7 < 0 ? 'down' : p.d7 > 0 ? 'up' : 'flat';
     const d7 = p.d7 == null ? '—' : (p.d7 > 0 ? '+' : '') + p.d7.toFixed(2);
@@ -201,7 +220,13 @@ async function loadCard(asin) {
   $('c-sib').innerHTML = c.siblings.length ? c.siblings.map((s) => { const [a1, b1, h1] = src(s); return `<tr class="click" data-asin="${esc(s.asin)}"><td class="mono">${esc(s.asin)}</td><td class="num"><span class="pill ${s.status}">${r2(s.rating)}</span></td><td class="num">${fmt(s.reviews)}</td><td><span class="src ${a1}" title="${esc(h1)}">${esc(b1)}</span></td></tr>`; }).join('')
     : '<tr><td colspan="4" class="empty">Других вариантов в отслеживании нет</td></tr>';
 }
-$('rows').addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin; });
+$('rows').addEventListener('click', (e) => {
+  if (e.target.closest('a')) return;
+  const rc = e.target.closest('tr[data-rasin]');
+  // строка каталога → «Рейтинги» с этой позицией и раскрытой историей
+  if (rc) { Object.assign(RF, { market: rc.dataset.rmarket, store: '', kind: '', st: '', chg: '', flag: '', grp: '', q: rc.dataset.rasin, page: 0, open: `${rc.dataset.rmarket}|${rc.dataset.rasin}` }); location.hash = 'ratings'; return; }
+  const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin;
+});
 $('c-sib').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin; });
 $('l-rows').addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-asin]'); if (tr) location.hash = 'asin/' + tr.dataset.asin; });
 

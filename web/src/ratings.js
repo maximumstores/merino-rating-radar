@@ -181,4 +181,4 @@ router.get('/', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-module.exports = { router, view, shape, order, match };
+module.exports = { router, view, shape, order, match, load };

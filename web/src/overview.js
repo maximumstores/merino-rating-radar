@@ -65,13 +65,46 @@ async function problems(market, limit = 15) {
     .slice(0, limit);
 }
 
+// С 14.12 «Обзор» считается по каталогу — все наши чайлды из DataDoe, рейтинг ночного сбора по каждой стране
+// (тот же набор, что в разделе «Рейтинги»). Старый список Radar — только если каталога ещё нет.
+const ORDER_M = ['US', 'CA', 'UK', 'DE', 'FR', 'IT', 'ES'];
+function fromCatalog(all, collected, market, limit = 15) {
+  const kids = all.filter((r) => r.kind !== 'parent');
+  const mk = market ? String(market).toUpperCase() : null;
+  const rows = mk ? kids.filter((r) => r.market === mk) : kids;
+  const rated = rows.filter((r) => r.rating != null);
+  const revRated = rated.reduce((a, r) => a + (r.reviews || 0), 0);
+  const n = {};
+  for (const r of kids) n[r.market] = (n[r.market] || 0) + 1;
+  const markets = Object.entries(n).map(([m, c]) => ({ m, n: c }))
+    .sort((a, b) => (ORDER_M.indexOf(a.m) + 1 || 99) - (ORDER_M.indexOf(b.m) + 1 || 99));
+  const tiles = {
+    total: rows.length,
+    avg_rating: rated.length ? Math.round((rated.reduce((a, r) => a + r.rating, 0) / rated.length) * 100) / 100 : null,
+    wavg: revRated ? Math.round((rated.reduce((a, r) => a + r.rating * (r.reviews || 0), 0) / revRated) * 100) / 100 : null,
+    ok: rows.filter((r) => r.status === 'ok').length, warn: rows.filter((r) => r.status === 'warn').length,
+    risk: rows.filter((r) => r.status === 'risk').length, na: rows.filter((r) => r.status === 'na').length,
+    reviews: rows.reduce((a, r) => a + (r.reviews || 0), 0),
+    reviews_delta: rows.reduce((a, r) => a + (r.new7 > 0 ? r.new7 : 0), 0), delta_days: 7, markets,
+  };
+  const run = collected ? { started_at: collected, asins: rows.length, ok: rated.length, catalog: true } : null;
+  const problems = rated.filter((r) => r.rating < 4.45)
+    .sort((a, b) => (a.d7 ?? 0) - (b.d7 ?? 0) || a.rating - b.rating || (b.reviews || 0) - (a.reviews || 0))
+    .slice(0, limit)
+    .map((r) => ({ asin: r.asin, rating: r.rating, status: r.status, reviews: r.reviews, source: r.source, img: r.img,
+      market: r.market, parent: r.parent, stores: r.stores, grp: r.grp, d7: r.d7, new7: r.new7 }));
+  return { tiles, run, problems, catalog: true };
+}
+
 const router = express.Router();
 router.get('/', async (req, res, next) => {
   try {
     const market = req.query.market ? String(req.query.market) : null;
+    const c = await require('./ratings').load();
+    if (c.rows.length) return res.json(fromCatalog(c.rows, c.collected, market));
     const [t, run, p] = await Promise.all([tiles(market), lastRun(), problems(market)]);
     res.json({ tiles: t, run, problems: p });
   } catch (e) { next(e); }
 });
 
-module.exports = { router, status };
+module.exports = { router, status, fromCatalog };

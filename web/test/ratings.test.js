@@ -65,3 +65,22 @@ test('рейтинги: плашки, цена и динамика BSR', () => {
   assert.deepStrictEqual(v.flags, { returned: 1, choice: 1, coupon: 1 });
   const sm = view(rr, {}).summary[0]; assert.deepStrictEqual([sm.bsr, sm.returned], [3, 1]);
 });
+
+test('обзор по каталогу: только чайлды, страны по порядку, проблемные — сначала падающие', () => {
+  const { fromCatalog } = require('../src/overview');
+  const k = (o) => ({ kind: 'child', stores: [], reviews: 10, new7: null, d7: null, ...o });
+  const rows = [
+    k({ market: 'US', asin: 'A1', rating: 4.6, status: 'ok', reviews: 100, new7: 5 }),
+    k({ market: 'US', asin: 'A2', rating: 4.1, status: 'risk', reviews: 50, d7: -0.3, new7: 2 }),
+    k({ market: 'DE', asin: 'A3', rating: 4.3, status: 'warn', reviews: 20 }),
+    k({ market: 'DE', asin: 'A4', rating: null, status: 'na', reviews: null }),
+    { market: 'US', asin: 'P1', kind: 'parent', rating: 4.0, status: 'risk', stores: [] },
+  ];
+  const all = fromCatalog(rows, '2026-12-14T01:44:00Z', null);
+  assert.deepStrictEqual([all.tiles.total, all.tiles.ok, all.tiles.warn, all.tiles.risk, all.tiles.na], [4, 1, 1, 1, 1]);
+  assert.deepStrictEqual(all.tiles.markets.map((m) => m.m), ['US', 'DE']);
+  assert.deepStrictEqual([all.tiles.reviews, all.tiles.reviews_delta, all.run.ok, all.run.asins], [170, 7, 3, 4]);
+  assert.deepStrictEqual(all.problems.map((p) => p.asin), ['A2', 'A3']);
+  const de = fromCatalog(rows, null, 'de');
+  assert.deepStrictEqual([de.tiles.total, de.run, de.problems.length], [2, null, 1]);
+});
