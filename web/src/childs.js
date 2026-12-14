@@ -4,7 +4,7 @@ const express = require('express');
 const { query } = require('./db');
 const { status } = require('./overview');
 
-const MARKET = `upper(COALESCE(NULLIF(d.market, ''), NULLIF(l.source, ''), '—'))`;
+const MARKET = `upper(COALESCE(NULLIF(d.market, ''), NULLIF(NULLIF(l.source, ''), 'none'), '—'))`;
 // вид позиции задаётся в Rating Radar (tracked_asins.kind); код в списке может быть со страной «B0…:US»
 const IS_PARENT = `EXISTS (SELECT 1 FROM tracked_asins t WHERE left(t.asin, 10) = l.asin AND t.kind = 'parent')`;
 

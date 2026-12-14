@@ -35,6 +35,7 @@ app.use((req, res, next) => {
 app.get('/api/me', (req, res) => res.json({ email: req.user.email, name: req.user.name, version: require('../package.json').version }));
 app.use('/api/overview', overview.router);
 app.use('/api/childs', childs.router);
+app.use('/api/ratings', require('./ratings').router);
 app.use('/api/comp', require('./comp').router);
 app.use('/api', require('./ours').router);
 app.use('/api/groups', require('./groups').router);

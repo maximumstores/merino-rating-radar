@@ -6,7 +6,7 @@ const { status } = require('./overview');
 
 const r2 = (x) => (x == null ? null : Math.round(Number(x) * 100) / 100);
 const OURS = `length(l.asin) = 10 AND l.asin NOT IN (SELECT asin FROM competitors WHERE asin IS NOT NULL)`;
-const MARKET = `upper(COALESCE(NULLIF(d.market, ''), NULLIF(l.source, ''), '—'))`;
+const MARKET = `upper(COALESCE(NULLIF(d.market, ''), NULLIF(NULLIF(l.source, ''), 'none'), '—'))`;
 const router = express.Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
 
