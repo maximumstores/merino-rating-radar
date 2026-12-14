@@ -84,9 +84,12 @@ class WithDb(unittest.TestCase):
 
     def test_sync_targets_and_gone(self):
         rows = [row("UK", "B0AAAAAAA1", "B0PPPPPPP1"), row("UK", "B0AAAAAAA2", "B0PPPPPPP1"),
-                row("UK", "B0AAAAAAA3", active=False), row("DE", "B0AAAAAAA1", "B0PPPPPPP1")]
+                row("UK", "B0AAAAAAA3", active=False), row("DE", "B0AAAAAAA1", "B0PPPPPPP1"),
+                row("DE", "B0PPPPPPP1")]                 # парент, который Amazon отдал своей строкой
         r = catalog.sync(rows)
-        self.assertEqual((r["rows"], r["active"], r["parents"], r["gone"]), (4, 3, 2, 0))
+        self.assertEqual((r["rows"], r["active"], r["parents"], r["gone"]), (5, 4, 2, 0))
+        self.assertEqual(self.q("SELECT market, asin FROM catalog_asins WHERE kind = 'parent' ORDER BY 1"),
+                         [("DE", "B0PPPPPPP1"), ("UK", "B0PPPPPPP1")])
         self.assertEqual(catalog.targets(), [("B0AAAAAAA1", "UK"), ("B0AAAAAAA2", "UK"), ("B0PPPPPPP1", "UK")])
         os.environ["RADAR_CATALOG_MARKETS"] = "ALL"
         self.assertEqual(len(catalog.targets()), 5)

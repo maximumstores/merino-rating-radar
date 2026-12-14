@@ -4,7 +4,7 @@
     python cloudrun.py finish    — после сбора: «последнее по ASIN», прогноз, алерты по портфелям, сводка по конкурентам
     python cloudrun.py bot       — команды Telegram-ботов (/start и др.)
     python cloudrun.py tick      — раз в 30 мин: если пришло время автосбора из настроек дашборда — запускает rr-collect
-                                   (перед этим обновляет каталог наших ASIN из витрины хаба)
+    python cloudrun.py nightly   — раз в сутки ночью: обновить каталог наших ASIN из витрины хаба и собрать по нему рейтинги
     python cloudrun.py catalog   — только обновить каталог
 
 Секреты: DATABASE_URL и SCRAPINGDOG_API_KEY — переменными из Secret Manager; токены Telegram-ботов — одним
@@ -90,8 +90,24 @@ def tick():
         # «running» младше 2 часов — сбор идёт; старше — прогон оборвался, можно запускать заново
         if last[1] == "running" and (now - last[0].astimezone(tz)).total_seconds() < 7200:
             print("идёт сбор"); return 0
-    sync_catalog()
     ok, msg = gcp_run.run_collect(scope="all", force=True)
+    print(msg)
+    return 0 if ok else 1
+
+
+def nightly():
+    """Ночной сбор каталога (задание rr-catalog, расписание — раз в сутки): обновить список из витрины хаба и
+    запустить rr-collect только по каталогу. Задач меньше, потоков в задаче больше: сбор ждёт ответов сети,
+    а не считает, так что одновременных запросов столько же (30), а процессорного времени втрое меньше."""
+    import catalog
+    import gcp_run
+    if catalog.markets_setting() is None:
+        print("каталог выключен (RADAR_CATALOG_MARKETS пуст)"); return 0
+    sync_catalog()
+    ok, msg = gcp_run.run_collect(scope="catalog", force=True,
+                                  tasks=os.environ.get("CATALOG_TASKS", "5"),
+                                  workers=os.environ.get("CATALOG_WORKERS", "6"),
+                                  timeout=os.environ.get("CATALOG_TIMEOUT", "21600s"))
     print(msg)
     return 0 if ok else 1
 
@@ -110,4 +126,4 @@ def sync_catalog():
 
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "collect"
-    sys.exit({"collect": collect, "finish": finish, "bot": bot, "tick": tick, "catalog": sync_catalog}[mode]())
+    sys.exit({"collect": collect, "finish": finish, "bot": bot, "tick": tick, "nightly": nightly, "catalog": sync_catalog}[mode]())
