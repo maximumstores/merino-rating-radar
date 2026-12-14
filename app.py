@@ -84,6 +84,17 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
+# Старый адрес (rating-radar.streamlit.app) смотрит в прежнюю базу, она не обновляется с 12.12.2026.
+# Вне Google показываем только табличку с новым адресом. Локальный запуск: RADAR_OLD_OK=1.
+if os.environ.get("RUNNER") != "cloudrun" and os.environ.get("RADAR_OLD_OK") != "1":
+    st.title("⭐ Merino Ratings переехал")
+    st.markdown(
+        "Новый адрес: **[ratings.maximumstores.online](https://ratings.maximumstores.online/)**\n\n"
+        "Вход через Google, рабочей почтой. Здесь данные больше не обновляются."
+    )
+    st.link_button("Открыть Merino Ratings", "https://ratings.maximumstores.online/", type="primary")
+    st.stop()
+
 # ==================== ДОСТУП: вход через Google ====================
 # Дашборд меняет список отслеживания и запускает сбор, поэтому открытая
 # ссылка — плохая идея. Пускаем только почту компании.
