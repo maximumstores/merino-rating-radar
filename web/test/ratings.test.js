@@ -39,7 +39,8 @@ test('рейтинги: фильтры и счётчики на чипах', () 
   let v = view(rows, { market: 'uk', store: 'SIUFooty' });
   assert.deepStrictEqual(v.rows.map((r) => r.asin), ['B0AAAAAAA1', 'B0AAAAAAA2', 'B0AAAAAAA3']);
   assert.deepStrictEqual(v.summary.map((s) => [s.market, s.n]), [['UK', 3]]);        // счётчик стран — без фильтра страны, с магазином
-  assert.deepStrictEqual(v.stores.map((s) => s[0]), ['MR.EQUIPP (EU)', 'SIUFooty']);  // счётчик магазинов — только UK
+  assert.deepStrictEqual(v.stores.filter((s) => s[1]).map((s) => s[0]), ['MR.EQUIPP (EU)', 'SIUFooty']);
+  assert.strictEqual(v.stores.length, 3); // список магазинов не сжимается — нулевые остаются  // счётчик магазинов — только UK
   v = view(rows, { st: 'na' }); assert.deepStrictEqual(v.rows.map((r) => r.asin), ['B0AAAAAAA3']);
   assert.deepStrictEqual(v.st, { risk: 1, warn: 2, ok: 1, na: 1 });                   // чипы статуса не зависят от выбранного статуса
   v = view(rows, { kind: 'parent' }); assert.strictEqual(v.total, 1);

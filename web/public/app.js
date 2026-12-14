@@ -607,7 +607,7 @@ async function compForm({ country, grp, old }) {
 // ---------- Рейтинги: каталог наших ASIN по странам и магазинам (фильтры считает сервер) ----------
 const RF = { market: '', store: '', kind: '', st: '', chg: '', grp: '', q: '', page: 0, open: '' };
 const ratingsUrl = () => '/api/ratings?' + ['market', 'store', 'kind', 'st', 'chg', 'grp', 'q', 'page'].filter((k) => RF[k] !== '' && RF[k] !== 0).map((k) => k + '=' + encodeURIComponent(RF[k])).join('&');
-const rfChips = (list, cur, dim) => list.map(([v, n, cnt]) => `<button class="chip ${cur === v ? 'on' : ''}" data-rf="${dim}" data-v="${esc(v)}">${esc(n)}${cnt != null ? `<small>${fmt(cnt)}</small>` : ''}</button>`).join('');
+const rfChips = (list, cur, dim) => list.map(([v, n, cnt]) => `<button class="chip ${cur === v ? 'on' : ''}${cnt === 0 && cur !== v ? ' zero' : ''}" data-rf="${dim}" data-v="${esc(v)}">${esc(n)}${cnt != null ? `<small>${fmt(cnt)}</small>` : ''}</button>`).join('');
 const dm = (d) => (d ? d.slice(8, 10) + '.' + d.slice(5, 7) : '—');
 const KIND = { child: 'Чайлд', parent: 'Парент' };
 async function reloadRatings(keepFocus) {
@@ -641,19 +641,18 @@ RENDER.ratings = (d) => {
     + `<div class="frow"><span class="flabel">Сейчас</span><div class="chips">${rfChips([['', 'Все', sAll], ['risk', 'Риск ≤4.2', d.st.risk], ['warn', 'Внимание 4.3–4.4', d.st.warn], ['ok', 'Норма ≥4.5', d.st.ok], ['na', 'Нет рейтинга', d.st.na]], f.st, 'st')}</div>`
     + `<span class="flabel">Изменение</span><div class="chips">${rfChips([['', 'Любое', null], ['down', 'Упал за 7 дн', d.chg.down], ['reviews', 'Пришли оценки', d.chg.reviews], ['new', 'Новые ASIN', d.chg.new]], f.chg, 'chg')}</div></div>`;
   const row = (p) => `<tr data-rrow="${esc(p.market)}|${esc(p.asin)}" title="Показать замеры по дням"><td>${esc(p.market)}</td><td>${p.stores.map(esc).join('<br>') || '—'}</td>`
-    + `<td><div class="who">${p.img ? `<img class="pic" src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="pic"></span>'}<div><a href="${dom(p.market)}/dp/${esc(p.asin)}" target="_blank" rel="noopener" class="mono" title="Открыть на Amazon">${esc(p.asin)} ↗</a>${p.kind === 'parent' ? ' <span class="tag-new">парент</span>' : ''}${p.fresh ? ' <span class="tag-new">новый</span>' : ''}${p.title ? `<div class="sub clip" title="${esc(p.title)}">${esc(p.title)}</div>` : ''}</div></div></td>`
+    + `<td><div class="who">${p.img ? `<img class="pic" src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="pic"></span>'}<div><a href="${dom(p.market)}/dp/${esc(p.asin)}" target="_blank" rel="noopener" class="mono" title="Открыть на Amazon">${esc(p.asin)} ↗</a>${p.kind === 'parent' ? ' <span class="tag-new">парент</span>' : ''}${p.fresh ? ' <span class="tag-new">новый</span>' : ''}${p.title ? `<div class="sub clip" title="${esc(p.title)}">${esc(p.title)}</div>` : ''}${p.parent || p.grp ? `<div class="sub clip">${p.parent ? `парент <a href="#" class="mono" data-rf="q" data-v="${esc(p.parent)}" title="Показать всё семейство">${esc(p.parent)}</a>` : ''}${p.parent && p.grp ? ' · ' : ''}${esc(p.grp || '')}</div>` : ''}</div></div></td>`
     + `<td class="num">${p.rating == null ? '<span class="pill na">—</span>' : pill(p.status, p.rating)}</td>`
     + `<td class="num ${p.d7 == null ? '' : p.d7 < 0 ? 'down' : p.d7 > 0 ? 'up' : ''}">${p.d7 == null ? '—' : (p.d7 > 0 ? '+' : '') + r2(p.d7)}</td>`
-    + `<td class="num">${fmt(p.reviews)}</td><td class="num">${p.new7 == null ? '—' : (p.new7 > 0 ? '+' : '') + fmt(p.new7)}</td>`
+    + `<td class="num">${fmt(p.reviews)}${p.new7 ? ` <small class="${p.new7 > 0 ? 'up' : 'down'}" title="Новых оценок за 7 дней">${p.new7 > 0 ? '+' : ''}${fmt(p.new7)}</small>` : ''}</td>`
     + `<td class="num ${p.bad != null && p.bad >= 10 ? 'down' : ''}">${p.bad == null ? '—' : p.bad + '%'}</td>`
-    + `<td class="mono">${p.parent ? `<a href="#" data-rf="q" data-v="${esc(p.parent)}" title="Показать всё семейство">${esc(p.parent)}</a>` : '—'}</td><td>${esc(p.grp || '—')}</td>`
     + `<td class="num">${p.bsr == null ? '—' : '#' + fmt(p.bsr)}</td><td class="num">${esc(p.price || '—')}</td><td>${dm(p.d)}</td></tr>`
-    + (RF.open === p.market + '|' + p.asin ? `<tr class="rhist"><td colspan="13" id="rhist-cell"><span class="skeleton">загрузка замеров</span></td></tr>` : '');
+    + (RF.open === p.market + '|' + p.asin ? `<tr class="rhist"><td colspan="10" id="rhist-cell"><span class="skeleton">загрузка замеров</span></td></tr>` : '');
   const pager = d.pages > 1 ? `<div class="pager"><span>${fmt(d.page * 100 + 1)}–${fmt(Math.min(d.total, (d.page + 1) * 100))} из ${fmt(d.total)}</span><span class="sp"></span>${Array.from({ length: d.pages }, (_, i) => i).filter((i) => i < 3 || i > d.pages - 3 || Math.abs(i - d.page) < 3).map((i) => `<button data-rf="page" data-v="${i}" class="${i === d.page ? 'on' : ''}">${i + 1}</button>`).join('')}</div>` : '';
   $('s-pager').hidden = true;
   $('s-body').innerHTML = `<div class="card-head"><h2>Список</h2><span class="sub">${fmt(d.total)} позиций · сначала те, у кого рейтинг упал, потом самые низкие</span></div>`
-    + tbl('<th>Страна</th><th>Магазин</th><th>ASIN</th><th class="num">Рейтинг</th><th class="num" title="Изменение рейтинга за 7 дней">Δ 7 дн</th><th class="num">Оценок</th><th class="num" title="Новых оценок за 7 дней">Δ</th><th class="num" title="Доля оценок 1–2★">1–2★</th><th>Парент</th><th>Группа</th><th class="num">BSR</th><th class="num">Цена</th><th>Замер</th>',
-      d.rows.map(row).join('')) + pager;
+    + tbl('<th>Страна</th><th>Магазин</th><th>ASIN</th><th class="num">Рейтинг</th><th class="num" title="Изменение рейтинга за 7 дней">Δ 7 дн</th><th class="num" title="Всего оценок; рядом — сколько пришло за 7 дней">Оценок</th><th class="num" title="Доля оценок 1–2★">1–2★</th><th class="num">BSR</th><th class="num">Цена</th><th>Замер</th>',
+      d.rows.map(row).join(''), 'tight') + pager;
   const qi = $('rf-q'); let tm = null;
   if (qi) qi.oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => { RF.q = e.target.value.trim(); RF.page = 0; reloadRatings(true); }, 350); };
   const gs = $('rf-grp'); if (gs) gs.onchange = (e) => { RF.grp = e.target.value; RF.page = 0; reloadRatings(); };

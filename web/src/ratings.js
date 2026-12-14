@@ -131,7 +131,7 @@ function view(all, q) {
       ok: sel.filter((r) => r.status === 'ok').length, warn: sel.filter((r) => r.status === 'warn').length,
       risk: sel.filter((r) => r.status === 'risk').length, na: sel.filter((r) => r.status === 'na').length },
     summary: summary(facet('market')),
-    stores: [...count(facet('store'), (r) => r.stores)].sort((a, b) => b[1] - a[1]),
+    stores: (() => { const cur = count(facet('store'), (r) => r.stores); return [...count(all, (r) => r.stores)].sort((a, b) => b[1] - a[1]).map(([n]) => [n, cur.get(n) || 0]); })(),
     kinds: Object.fromEntries(count(facet('kind'), (r) => r.kind)),
     st: { risk: stc.get('risk') || 0, warn: stc.get('warn') || 0, ok: stc.get('ok') || 0, na: stc.get('na') || 0 },
     chg: { down: chgBase.filter((r) => r.d7 != null && r.d7 < 0).length, new: chgBase.filter((r) => r.fresh).length,
