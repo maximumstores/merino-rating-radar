@@ -51,3 +51,17 @@ test('рейтинги: фильтры и счётчики на чипах', () 
   v = view(rows, { grp: '— без группы' }); assert.deepStrictEqual(v.rows.map((r) => r.market), ['DE']);
   v = view(rows, { st: 'мусор', kind: 'x', page: 99 }); assert.deepStrictEqual([v.total, v.page], [5, 0]);
 });
+
+test('рейтинги: плашки, цена и динамика BSR', () => {
+  const rr = [
+    raw({ often_returned: true, bsr_7d: 2000, price: '£22.94 with 6 percent savings' }),
+    raw({ asin: 'B0AAAAAAA2', amazon_choice: true, coupon: true, bsr_7d: 1000 }),
+    raw({ asin: 'B0AAAAAAA3', often_returned: null }),
+  ].map((r) => shape(r, today, grp));
+  assert.deepStrictEqual([rr[0].returned, rr[0].price, rr[0].discount, rr[0].bsr7], [true, '£22.94', '-6%', -500]);
+  assert.deepStrictEqual([rr[1].choice, rr[1].coupon, rr[1].bsr7, rr[2].returned, rr[2].bsr7], [true, true, 500, false, null]);
+  const v = view(rr, { flag: 'returned' });
+  assert.deepStrictEqual([v.total, v.rows[0].asin], [1, 'B0AAAAAAA1']);
+  assert.deepStrictEqual(v.flags, { returned: 1, choice: 1, coupon: 1 });
+  const sm = view(rr, {}).summary[0]; assert.deepStrictEqual([sm.bsr, sm.returned], [3, 1]);
+});

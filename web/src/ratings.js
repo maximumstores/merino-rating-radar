@@ -21,6 +21,12 @@ async function groupsMap() {
   return map;
 }
 
+// Amazon иногда отдаёт цену как «£22.94 with 6 percent savings» — показываем цену, скидку отдельно
+const PRICE_OFF = /^(.*?\d)\s+with\s+(\d+)\s*(?:percent|%).*$/i;
+const cleanPrice = (p) => (p ? String(p).replace(PRICE_OFF, '$1') : p);
+const offOf = (p) => { const m = p && String(p).match(PRICE_OFF); return m ? `-${m[2]}%` : null; };
+const bool = (v) => (v == null ? null : v === true || v === 'true');
+
 // строка базы → строка раздела
 function shape(r, today, grp) {
   const rating = r.rating == null ? null : Number(r.rating);
@@ -32,7 +38,11 @@ function shape(r, today, grp) {
     grp: grp.get(`${r.market}|${r.asin}`) || (r.parent_asin && grp.get(`${r.market}|${r.parent_asin}`)) || null,
     rating, status: status(rating), reviews: r.review_count,
     d7, new7: r.review_count != null && r.reviews_7d != null ? r.review_count - r.reviews_7d : null,
-    bad: badShare(r.histogram_json), bsr: r.bsr_num, price: r.price, source: r.source, d: r.d, fresh,
+    bad: badShare(r.histogram_json), bsr: r.bsr_num, price: cleanPrice(r.price), source: r.source, d: r.d, fresh,
+    // изменение места в BSR за 7 дней: минус — поднялись (место стало меньше)
+    bsr7: r.bsr_num != null && r.bsr_7d != null ? r.bsr_num - r.bsr_7d : null,
+    returned: r.often_returned === true, choice: r.amazon_choice === true, coupon: r.coupon === true,
+    discount: r.discount || offOf(r.price), deal: r.deal_info && r.deal_info !== 'Coupon' ? r.deal_info : null,
   };
 }
 
@@ -44,13 +54,15 @@ async function load(force = false) {
       SELECT c.market, c.asin, c.kind, c.parent_asin, c.title, COALESCE(c.image_url, l.image_url) AS image_url, c.stores, c.first_seen,
         l.rating, COALESCE(l.review_count, a.review_count) AS review_count, l.histogram_json,
         COALESCE(a.bsr_num, l.bsr_num) AS bsr_num, COALESCE(a.price, l.price) AS price, COALESCE(l.source, a.source) AS source,
-        to_char(COALESCE(a.d, l.d), 'YYYY-MM-DD') AS d, a.created_at, w.rating AS rating_7d, w.review_count AS reviews_7d
+        to_char(COALESCE(a.d, l.d), 'YYYY-MM-DD') AS d, a.created_at, w.rating AS rating_7d, w.review_count AS reviews_7d, w.bsr_num AS bsr_7d,
+        a.j->>'often_returned' AS often_returned, a.j->>'amazon_choice' AS amazon_choice, a.j->>'coupon' AS coupon,
+        a.j->>'discount' AS discount, a.j->>'deal_info' AS deal_info
       FROM catalog_asins c
-      LEFT JOIN LATERAL (SELECT r.d, r.review_count, r.bsr_num, r.price, r.source, r.created_at FROM rating_daily r
+      LEFT JOIN LATERAL (SELECT r.d, r.review_count, r.bsr_num, r.price, r.source, r.created_at, to_jsonb(r) AS j FROM rating_daily r
         WHERE r.market = c.market AND r.asin = c.asin ORDER BY r.d DESC LIMIT 1) a ON true
       LEFT JOIN LATERAL (SELECT r.d, r.rating, r.review_count, r.histogram_json, r.bsr_num, r.price, r.source, NULL::text AS image_url
         FROM rating_daily r WHERE r.market = c.market AND r.asin = c.asin AND r.rating IS NOT NULL ORDER BY r.d DESC LIMIT 1) l ON true
-      LEFT JOIN LATERAL (SELECT r.rating, r.review_count FROM rating_daily r
+      LEFT JOIN LATERAL (SELECT r.rating, r.review_count, r.bsr_num FROM rating_daily r
         WHERE r.market = c.market AND r.asin = c.asin AND r.rating IS NOT NULL AND r.d <= current_date - 7 ORDER BY r.d DESC LIMIT 1) w ON true
       WHERE c.active`)).rows;
   } catch (e) {
@@ -60,6 +72,7 @@ async function load(force = false) {
   const today = new Date();
   let collected = null;
   for (const r of rows) if (r.created_at && (!collected || r.created_at > collected)) collected = r.created_at;
+  for (const r of rows) for (const k of ['often_returned', 'amazon_choice', 'coupon']) r[k] = bool(r[k]);
   CACHE = { at: Date.now(), rows: rows.map((r) => shape(r, today, grp)), collected };
   return CACHE;
 }
@@ -77,6 +90,7 @@ function match(r, f, skip) {
     if (f.chg === 'new' && !r.fresh) return false;
     if (f.chg === 'reviews' && !(r.new7 != null && r.new7 > 0)) return false;
   }
+  if (skip !== 'flag' && f.flag && !r[f.flag]) return false;
   if (f.q) {
     const hay = `${r.asin} ${r.parent || ''} ${r.title || ''}`.toUpperCase();
     if (!hay.includes(f.q)) return false;
@@ -102,24 +116,27 @@ function order(a, b) {
 function summary(rows) {
   const by = new Map();
   for (const r of rows) {
-    const s = by.get(r.market) || { market: r.market, n: 0, sum: 0, rated: 0, ok: 0, warn: 0, risk: 0, na: 0, last: null };
+    const s = by.get(r.market) || { market: r.market, n: 0, sum: 0, rated: 0, ok: 0, warn: 0, risk: 0, na: 0, last: null, bsr: 0, returned: 0 };
     s.n += 1; s[r.status] += 1;
     if (r.rating != null) { s.sum += r.rating; s.rated += 1; }
+    if (r.bsr != null) s.bsr += 1;
+    if (r.returned) s.returned += 1;
     if (r.d && (!s.last || r.d > s.last)) s.last = r.d;
     by.set(r.market, s);
   }
   return [...by.values()].sort((a, b) => b.n - a.n).map((s) => ({
-    market: s.market, n: s.n, avg: s.rated ? r2(s.sum / s.rated) : null, ok: s.ok, warn: s.warn, risk: s.risk, na: s.na, last: s.last }));
+    market: s.market, n: s.n, avg: s.rated ? r2(s.sum / s.rated) : null, ok: s.ok, warn: s.warn, risk: s.risk, na: s.na, last: s.last, bsr: s.bsr, returned: s.returned }));
 }
 
 function view(all, q) {
   const f = { market: up(q.market), store: String(q.store || '').trim(), kind: ['child', 'parent'].includes(q.kind) ? q.kind : '',
     st: ['risk', 'warn', 'ok', 'na'].includes(q.st) ? q.st : '', chg: ['down', 'new', 'reviews'].includes(q.chg) ? q.chg : '',
+    flag: ['returned', 'choice', 'coupon'].includes(q.flag) ? q.flag : '',
     grp: String(q.grp || '').trim(), q: up(q.q).slice(0, 60) };
   const sel = all.filter((r) => match(r, f));
   const facet = (skip) => all.filter((r) => match(r, f, skip));
   const stc = count(facet('st'), (r) => r.status);
-  const chgBase = facet('chg');
+  const chgBase = facet('chg'); const flagBase = facet('flag');
   const page = Math.max(0, Number(q.page) || 0);
   const pages = Math.max(1, Math.ceil(sel.length / PAGE));
   const p = Math.min(page, pages - 1);
@@ -136,6 +153,7 @@ function view(all, q) {
     st: { risk: stc.get('risk') || 0, warn: stc.get('warn') || 0, ok: stc.get('ok') || 0, na: stc.get('na') || 0 },
     chg: { down: chgBase.filter((r) => r.d7 != null && r.d7 < 0).length, new: chgBase.filter((r) => r.fresh).length,
       reviews: chgBase.filter((r) => r.new7 != null && r.new7 > 0).length },
+    flags: { returned: flagBase.filter((r) => r.returned).length, choice: flagBase.filter((r) => r.choice).length, coupon: flagBase.filter((r) => r.coupon).length },
     groups: [...count(facet('grp'), (r) => r.grp || '— без группы')].sort((a, b) => (a[0][0] === '—') - (b[0][0] === '—') || b[1] - a[1]),
     rows: [...sel].sort(order).slice(p * PAGE, (p + 1) * PAGE),
   };
@@ -148,9 +166,11 @@ router.get('/history', async (req, res, next) => {
     const m = up(req.query.market); const a = up(req.query.asin).slice(0, 10);
     let rows = [];
     try {
-      rows = (await query(`SELECT to_char(d, 'YYYY-MM-DD') AS d, rating::float AS rating, review_count AS reviews, bsr_num AS bsr, price, source
+      rows = (await query(`SELECT to_char(d, 'YYYY-MM-DD') AS d, rating::float AS rating, review_count AS reviews, bsr_num AS bsr, price, source, to_jsonb(rating_daily) AS j
         FROM rating_daily WHERE market = $1 AND asin = $2 AND d >= current_date - 60 ORDER BY d DESC`, [m, a])).rows;
     } catch (e) { if (e.code !== '42P01') throw e; }
+    rows = rows.map(({ j, ...x }) => ({ ...x, price: cleanPrice(x.price), returned: j.often_returned === true, choice: j.amazon_choice === true,
+      coupon: j.coupon === true, discount: j.discount || offOf(x.price) }));
     res.json({ market: m, asin: a, rows });
   } catch (e) { next(e); }
 });

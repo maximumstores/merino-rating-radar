@@ -125,6 +125,21 @@ class WithDb(unittest.TestCase):
                          [(4.3, 121, {"5": 70})])
         self.assertEqual(self.q("SELECT count(*) FROM rating_daily")[0][0], 2)
 
+    def test_save_daily_badges(self):
+        catalog.sync([row("UK", "B0AAAAAAA1")])
+        keys = {("B0AAAAAAA1", "UK")}
+        day = datetime.date(2026, 12, 14)
+        catalog.save_daily([{"asin": "B0AAAAAAA1", "_market": "UK", "rating": 4.2, "count": 10, "hist": {},
+                             "price": "£22.94 with 6 percent savings", "often_returned": True, "amazon_choice": False,
+                             "deal_info": "Coupon", "availability": "In stock"}], keys, day)
+        self.assertEqual(self.q("SELECT price, discount, often_returned, amazon_choice, deal_info, availability FROM rating_daily"),
+                         [("£22.94", "-6%", True, False, "Coupon", "In stock")])
+        # откат на HTML-парсер плашек не знает — прежние значения остаются
+        catalog.save_daily([{"asin": "B0AAAAAAA1", "_market": "UK", "rating": 4.2, "count": 11, "hist": {}}], keys, day)
+        self.assertEqual(self.q("SELECT often_returned, price FROM rating_daily"), [(True, "£22.94")])
+        self.assertEqual(catalog.split_price("€44,99"), ("€44,99", None))
+        self.assertEqual(catalog.split_price(""), (None, None))
+
 
 if __name__ == "__main__":
     unittest.main()
