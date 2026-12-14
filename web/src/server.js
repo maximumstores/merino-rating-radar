@@ -23,7 +23,7 @@ app.get('/auth/callback', (req, res, next) => auth.callback(req, res).catch(next
 app.get('/logout', auth.logout);
 
 // страница входа и её стили — без авторизации; до входа никаких данных
-for (const f of ['style.css', 'favicon.svg', 'login.html']) app.get('/' + f, (_req, res) => res.sendFile(path.join(PUB, f)));
+for (const f of ['style.css', 'favicon.svg', 'login.html']) app.get('/' + f, (_req, res) => res.sendFile(path.join(PUB, f), { headers: { 'Cache-Control': 'no-cache' } }));
 
 app.use((req, res, next) => {
   const user = auth.currentUser(req);
@@ -40,7 +40,7 @@ app.use('/api/comp', require('./comp').router);
 app.use('/api', require('./ours').router);
 app.use('/api/groups', require('./groups').router);
 app.use('/api/s', sections.router);
-app.use(express.static(PUB));
+app.use(express.static(PUB, { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
 app.use((err, _req, res, _next) => {
   if (err.public) return res.status(err.status || 400).json({ error: err.message });
   console.error('[err]', err.code || '', String(err.message || err).replace(/:\/\/[^@\s]+@/g, '://***@').slice(0, 300));

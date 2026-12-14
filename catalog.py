@@ -11,6 +11,7 @@ docs/ratings-mart.md). В DataDoe напрямую не ходим. Строка
 Что собирать, задаёт RADAR_CATALOG_MARKETS: пусто — каталог выключен; «UK,DE» — только эти рынки; «ALL» — все.
 """
 import json
+import re
 import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -61,6 +62,12 @@ CREATE TABLE IF NOT EXISTS rating_daily (
     PRIMARY KEY (market, asin, d)
 );
 CREATE INDEX IF NOT EXISTS idx_rating_daily_d ON rating_daily (d);
+-- плашки Amazon на день замера: «часто возвращают», Amazon's Choice, скидка, акция, наличие
+ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS often_returned BOOLEAN;
+ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS amazon_choice BOOLEAN;
+ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS discount TEXT;
+ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS deal_info TEXT;
+ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS availability TEXT;
 """
 
 
@@ -234,6 +241,17 @@ def today():
     return datetime.now(ZoneInfo(TZ)).date()
 
 
+def split_price(price):
+    """'£22.94 with 6 percent savings' → ('£22.94', '-6%'). Обычная цена возвращается как есть."""
+    p = str(price or "").strip()
+    if not p:
+        return None, None
+    m = re.match(r"^(.*?\d)\s+with\s+(\d+)\s*(?:percent|%)", p, re.I)
+    if m:
+        return m.group(1).strip(), f"-{m.group(2)}%"
+    return p, None
+
+
 def save_daily(rows, keys, day=None):
     """Пишет замеры каталога: строка на рынок × ASIN × день. Повторный сбор в тот же день дополняет строку —
     пустое значение не затирает уже полученное. rows — как из check_asin_api, с полем _market."""
@@ -245,16 +263,20 @@ def save_daily(rows, keys, day=None):
         if not m or (a, m) not in keys:
             continue
         hist = d.get("hist") or None
+        price, off = split_price(d.get("price"))
         vals.append((m, a, day, d.get("rating"), d.get("count"), json.dumps(hist) if hist else None,
-                     _bsr_int(d.get("bsr")), d.get("bsr") or None, d.get("price") or None,
+                     _bsr_int(d.get("bsr")), d.get("bsr") or None, price,
                      d.get("list_price") or None, d.get("coupon"), d.get("source") or None,
-                     (d.get("note") or None)))
+                     (d.get("note") or None),
+                     d.get("often_returned"), d.get("amazon_choice"), d.get("discount") or off,
+                     d.get("deal_info") or None, d.get("availability") or None))
     if not vals:
         return 0
     with _conn() as c, c.cursor() as cur:
         extras.execute_values(cur, """
             INSERT INTO rating_daily (market, asin, d, rating, review_count, histogram_json, bsr_num, bsr, price,
-                                      list_price, coupon, source, note)
+                                      list_price, coupon, source, note,
+                                      often_returned, amazon_choice, discount, deal_info, availability)
             VALUES %s
             ON CONFLICT (market, asin, d) DO UPDATE SET
               rating = COALESCE(EXCLUDED.rating, rating_daily.rating),
@@ -267,6 +289,11 @@ def save_daily(rows, keys, day=None):
               coupon = COALESCE(EXCLUDED.coupon, rating_daily.coupon),
               source = COALESCE(EXCLUDED.source, rating_daily.source),
               note = COALESCE(EXCLUDED.note, rating_daily.note),
+              often_returned = COALESCE(EXCLUDED.often_returned, rating_daily.often_returned),
+              amazon_choice = COALESCE(EXCLUDED.amazon_choice, rating_daily.amazon_choice),
+              discount = COALESCE(EXCLUDED.discount, rating_daily.discount),
+              deal_info = COALESCE(EXCLUDED.deal_info, rating_daily.deal_info),
+              availability = COALESCE(EXCLUDED.availability, rating_daily.availability),
               created_at = now()""", vals, page_size=200)
     return len(vals)
 

@@ -219,4 +219,6 @@ tr.rhist > td { background: #F8F9FB; padding: 12px 16px; }
 .tbl.tight .clip { max-width: 250px; }
 .tbl.tight td small { font-size: 11px; font-weight: 600; }
 .chip.zero { opacity: .45; }
-@media (max-width: 1400px) { .tbl.tight th, .tbl.tight td { padding-left: 6px; padding-right: 6px; } .tbl.tight .clip { max-width: 170px; } .tbl.tight .who { gap: 8px; } }
+@media (max-width: 1400px) { .badges { max-width: 170px; } .tbl.tight th, .tbl.tight td { padding-left: 6px; padding-right: 6px; } .tbl.tight .clip { max-width: 170px; } .tbl.tight .who { gap: 8px; } }
+.tag-new.bad { background: var(--bad-bg); color: var(--bad); } .tag-new.good { background: var(--ok-bg); color: var(--ok); }
+.badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; max-width: 250px; white-space: normal; }
