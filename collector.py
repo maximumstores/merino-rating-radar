@@ -497,6 +497,22 @@ BSR_NUM_RE = re.compile(
     r"(?:in|en|dans|im|nella|nei|su)\s+([^#(\n\r]{2,45})", re.I)
 
 
+# Amazon UK и FR пишут место без знака: «7,756 in Fashion», «4 873 en Mode». Такое число берём только
+# сразу после подписи блока BSR — иначе под шаблон попадут «5 in stock» и другие числа со страницы.
+BSR_PLAIN_RE = re.compile(
+    r"(?<![\d.,#])(\d{1,3}(?:[.,\s]\d{3})+|\d{1,7})\s+(?:in|en|dans)\s+([^\W\d_][^#(\n\r]{1,44})", re.I)
+
+
+def _bsr_near_label(text, labels):
+    """'#7,756 Fashion' из текста, где есть подпись BSR, или None."""
+    low = text.lower()
+    m = BSR_NUM_RE.search(text)
+    if not m:
+        idx = min((i for i in (low.find(l) for l in labels) if i >= 0), default=-1)
+        m = BSR_PLAIN_RE.search(text, idx, idx + 400) if idx >= 0 else None
+    return f"#{m.group(1).strip()} {m.group(2).strip()[:35]}" if m else None
+
+
 def _labels_for(market):
     extra = os.environ.get("BSR_EXTRA_LABELS", "")
     base = BSR_LABELS.get(market, []) + [l for ls in BSR_LABELS.values() for l in ls]
@@ -523,9 +539,9 @@ def parse_bsr_market(soup: BeautifulSoup, html: str, market: str = "BE"):
             low = text.lower()
             if not any(l in low for l in labels):
                 continue
-            m = BSR_NUM_RE.search(text)
-            if m:
-                return f"#{m.group(1).strip()} {m.group(2).strip()[:35]}"
+            found = _bsr_near_label(text, labels)
+            if found:
+                return found
 
     # 2) любой элемент списка, где встречается подпись
     for li in soup.select("li, tr, span.a-list-item"):
@@ -535,9 +551,9 @@ def parse_bsr_market(soup: BeautifulSoup, html: str, market: str = "BE"):
         low = text.lower()
         if not any(l in low for l in labels):
             continue
-        m = BSR_NUM_RE.search(text)
-        if m:
-            return f"#{m.group(1).strip()} {m.group(2).strip()[:35]}"
+        found = _bsr_near_label(text, labels)
+        if found:
+            return found
 
     # 3) последний шанс — по всему html рядом с подписью
     low_html = html.lower()
@@ -1014,14 +1030,14 @@ def parse_product_json(obj: dict, asin: str, market: str) -> dict:
 
     # BSR: сначала явные поля, потом глубокий поиск по product_information
     bsr = obj.get("bestsellers_rank") or obj.get("best_sellers_rank") or obj.get("bsr")
-    if isinstance(bsr, list) and bsr:
-        first = bsr[0]
-        if isinstance(first, dict):
+    first = bsr[0] if isinstance(bsr, list) and bsr else bsr
+    if isinstance(first, dict):
+        if _num(first.get("rank")) is not None:      # без места не пишем «#None»: ниже поищем в характеристиках
             out["bsr"] = f"#{_num(first.get('rank'))} {str(first.get('category', ''))[:30]}"
-        else:
-            out["bsr"] = str(first)[:40]
-    elif isinstance(bsr, str) and bsr.strip():
-        out["bsr"] = bsr[:40]
+    elif isinstance(first, str) and first.strip():
+        # строка без «#» («7,756 in Fashion», «Nr. 715 in Mode») в число потом не превратится — разбираем сразу
+        out["bsr"] = first[:40] if bsr_to_int(first) else extract_bsr_json(
+            {"Best Sellers Rank": first}, SD_MARKET.get(market, ("com", "us"))[1])
     if not out["bsr"]:
         out["bsr"] = extract_bsr_json(obj, SD_MARKET.get(market, ("com", "us"))[1])
 
@@ -1416,6 +1432,7 @@ def extract_bsr_json(product_json: dict, country_code: str = "be"):
         return None
 
     raw = _deep_search(product_json, BSR_JSON_KEYS)
+    labeled = bool(raw)      # значение взято по подписи BSR — в нём можно верить и числу без «#»
     if not raw:
         raw = _value_search(product_json.get("product_information", {}))
     if not raw:
@@ -1432,14 +1449,18 @@ def extract_bsr_json(product_json: dict, country_code: str = "be"):
     mains = MAIN_CATEGORIES.get(str(country_code).lower(), ["clothing", "fashion", "electronics"])
     candidates = []      # (ранг, приоритет, категория)
 
-    for m in BSR_VALUE_RE.finditer(raw):
+    found = list(BSR_VALUE_RE.finditer(raw))
+    if not found and labeled:
+        found = list(BSR_PLAIN_RE.finditer(raw))
+    for m in found:
         rank = _clean_rank(m.group(1))
         if rank is None:
             continue
         # «Top 100» — это не ранг
         if "top" in raw[max(0, m.start() - 15):m.start()].lower():
             continue
-        tail = raw[m.end(): m.end() + 120]
+        start = m.start(2) if m.re is BSR_PLAIN_RE else m.end()
+        tail = raw[start: start + 120]
         category = re.split(r"[(\n\r#]|\s{2,}", tail)[0].strip(" ,.;:")[:35]
         is_main = any(c in tail.lower() for c in mains)
         candidates.append((rank, 1 if is_main else 2, category))
