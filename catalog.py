@@ -68,6 +68,9 @@ ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS amazon_choice BOOLEAN;
 ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS discount TEXT;
 ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS deal_info TEXT;
 ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS availability TEXT;
+-- место и название подкатегории — рядом с общим BSR
+ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS bsr_sub INTEGER;
+ALTER TABLE rating_daily ADD COLUMN IF NOT EXISTS bsr_sub_name TEXT;
 """
 
 
@@ -269,14 +272,16 @@ def save_daily(rows, keys, day=None):
                      d.get("list_price") or None, d.get("coupon"), d.get("source") or None,
                      (d.get("note") or None),
                      d.get("often_returned"), d.get("amazon_choice"), d.get("discount") or off,
-                     d.get("deal_info") or None, d.get("availability") or None))
+                     d.get("deal_info") or None, d.get("availability") or None,
+                     d.get("bsr_sub"), d.get("bsr_sub_name")))
     if not vals:
         return 0
     with _conn() as c, c.cursor() as cur:
         extras.execute_values(cur, """
             INSERT INTO rating_daily (market, asin, d, rating, review_count, histogram_json, bsr_num, bsr, price,
                                       list_price, coupon, source, note,
-                                      often_returned, amazon_choice, discount, deal_info, availability)
+                                      often_returned, amazon_choice, discount, deal_info, availability,
+                                      bsr_sub, bsr_sub_name)
             VALUES %s
             ON CONFLICT (market, asin, d) DO UPDATE SET
               rating = COALESCE(EXCLUDED.rating, rating_daily.rating),
@@ -294,6 +299,8 @@ def save_daily(rows, keys, day=None):
               discount = COALESCE(EXCLUDED.discount, rating_daily.discount),
               deal_info = COALESCE(EXCLUDED.deal_info, rating_daily.deal_info),
               availability = COALESCE(EXCLUDED.availability, rating_daily.availability),
+              bsr_sub = COALESCE(EXCLUDED.bsr_sub, rating_daily.bsr_sub),
+              bsr_sub_name = COALESCE(EXCLUDED.bsr_sub_name, rating_daily.bsr_sub_name),
               created_at = now()""", vals, page_size=200)
     return len(vals)
 
