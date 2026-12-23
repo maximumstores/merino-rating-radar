@@ -181,6 +181,9 @@ def ensure_schema():
             cur.execute("ALTER TABLE asin_metrics ADD COLUMN IF NOT EXISTS bsr TEXT;")
             cur.execute("ALTER TABLE asin_metrics ADD COLUMN IF NOT EXISTS price TEXT;")
             cur.execute("ALTER TABLE asin_metrics ADD COLUMN IF NOT EXISTS bsr_num INTEGER;")
+            # место и название подкатегории — рядом с общим BSR
+            cur.execute("ALTER TABLE asin_metrics ADD COLUMN IF NOT EXISTS bsr_sub INTEGER;")
+            cur.execute("ALTER TABLE asin_metrics ADD COLUMN IF NOT EXISTS bsr_sub_name TEXT;")
             # промо-признаки: API их отдаёт, в отчёте по конкурентам они важны
             cur.execute("ALTER TABLE asin_metrics ADD COLUMN IF NOT EXISTS coupon BOOLEAN;")
             cur.execute("ALTER TABLE asin_metrics ADD COLUMN IF NOT EXISTS prime_excl BOOLEAN;")
@@ -354,8 +357,8 @@ def save_to_db(data: dict):
                 """
                 INSERT INTO asin_metrics
                     (asin, source, rating, review_count, histogram_json, image_url, bsr, bsr_num,
-                     price, note, coupon, prime_excl, list_price, discount, deal_info)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     price, note, coupon, prime_excl, list_price, discount, deal_info, bsr_sub, bsr_sub_name)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     clean_asin,
@@ -373,6 +376,8 @@ def save_to_db(data: dict):
                     data.get("list_price"),
                     data.get("discount"),
                     data.get("deal_info"),
+                    data.get("bsr_sub"),
+                    data.get("bsr_sub_name"),
                 ),
             )
         conn.commit()
@@ -390,7 +395,8 @@ def save_batch(rows: list) -> int:
                       json.dumps(d.get("hist", {})), d.get("image_url"),
                       d.get("bsr"), bsr_to_int(d.get("bsr")), d.get("price"), d.get("note", ""),
                       d.get("coupon"), d.get("prime_exclusive"),
-                      d.get("list_price"), d.get("discount"), d.get("deal_info")))
+                      d.get("list_price"), d.get("discount"), d.get("deal_info"),
+                      d.get("bsr_sub"), d.get("bsr_sub_name")))
     if not clean:
         return 0
     with db() as conn:
@@ -399,7 +405,7 @@ def save_batch(rows: list) -> int:
                 cur,
                 "INSERT INTO asin_metrics "
                 "(asin, source, rating, review_count, histogram_json, image_url, bsr, bsr_num, "
-                "price, note, coupon, prime_excl, list_price, discount, deal_info) VALUES %s",
+                "price, note, coupon, prime_excl, list_price, discount, deal_info, bsr_sub, bsr_sub_name) VALUES %s",
                 clean, page_size=200)
         conn.commit()
     refresh_latest([row[0] for row in clean])
@@ -513,6 +519,76 @@ def _bsr_near_label(text, labels):
     return f"#{m.group(1).strip()} {m.group(2).strip()[:35]}" if m else None
 
 
+# Место в подкатегории стоит следом за общим: «#12,982 in Clothing (See Top 100…) #8 in Men's Base Layers»
+_SUB_IN = r"(?:in|en|dans|im|nella|nei|su)"
+_SUB_SIGN = r"(?:#|nr\.?|n[°º.])"
+BSR_SUB_RE = re.compile(
+    rf"(?<![\d.,])(\d{{1,3}}(?:[.,\u00a0\u202f ]\d{{3}})+|\d{{1,7}})\s+{_SUB_IN}\s+([^\W\d_][^\n\r(#;]{{1,58}}?)"
+    rf"(?=\s*(?:$|[\n\r(#;])|\s+{_SUB_SIGN}\s*\d|\s+\d[\d.,]*\s+{_SUB_IN}\s)", re.I)
+
+
+def pick_sub(pairs, main):
+    """pairs — [(место, категория)] по порядку, main — общий BSR числом. Первая подкатегория или (None, None).
+    Место в подкатегории не бывает хуже общего: такое число — не подкатегория, его не берём."""
+    if main is None:
+        return None, None
+    rest = list(pairs)
+    for i, (n, _name) in enumerate(rest):
+        if n == main:
+            del rest[i]
+            break
+    for n, name in rest:
+        name = re.sub(r"\s+", " ", str(name or "")).strip(" ,.;:›>")[:60]
+        if n and n <= main and name:
+            return n, name
+    return None, None
+
+
+def sub_from_text(text, bsr, labels=None):
+    """Место и название подкатегории из текста блока BSR. labels — искать только после подписи (страница целиком)."""
+    text = str(text or "")
+    if labels is not None:
+        low = text.lower()
+        idx = min((i for i in (low.find(l) for l in labels) if i >= 0), default=-1)
+        if idx < 0:
+            return None, None
+        text = text[idx: idx + 600]
+    text = re.sub(r"\([^)]*\)", "\n", text)      # «(See Top 100 in Fashion)» — ссылка, а не место
+    pairs = [(_num(m.group(1)), m.group(2)) for m in BSR_SUB_RE.finditer(text)
+             if "top" not in text[max(0, m.start() - 6):m.start()].lower()]
+    return pick_sub(pairs, bsr_to_int(bsr))
+
+
+def parse_sub_page(soup, bsr, market):
+    """Подкатегория со страницы товара. Строки разделяем переносом: так название не слипается со следующей подписью."""
+    labels = _labels_for(market)
+    for sel in ("#SalesRank", "#detailBullets_feature_div", "#detailBulletsWrapper_feature_div",
+                "#productDetails_detailBullets_sections1", "#productDetails_db_sections", "#prodDetails",
+                "#detail_bullets_id", "table.prodDetTable"):
+        for node in soup.select(sel):
+            n, name = sub_from_text(node.get_text("\n", strip=True), bsr, labels)
+            if n:
+                return n, name
+    return None, None
+
+
+def parse_sub_json(obj, bsr):
+    """Подкатегория из ответа API: список мест или строка характеристик."""
+    raw = obj.get("bestsellers_rank") or obj.get("best_sellers_rank") or obj.get("bsr")
+    if isinstance(raw, list) and any(isinstance(x, dict) for x in raw):
+        n, name = pick_sub([(_num(x.get("rank")), x.get("category")) for x in raw if isinstance(x, dict)], bsr_to_int(bsr))
+        if n:
+            return n, name
+    elif isinstance(raw, list):
+        raw = "\n".join(str(x) for x in raw)
+    if isinstance(raw, str):
+        n, name = sub_from_text(raw, bsr)
+        if n:
+            return n, name
+    text = _deep_search(obj, BSR_JSON_KEYS) or _value_search(obj.get("product_information", {}))
+    return sub_from_text(text, bsr) if isinstance(text, str) else (None, None)
+
+
 def _labels_for(market):
     extra = os.environ.get("BSR_EXTRA_LABELS", "")
     base = BSR_LABELS.get(market, []) + [l for ls in BSR_LABELS.values() for l in ls]
@@ -597,6 +673,7 @@ def parse_rating(soup: BeautifulSoup, html: str, market: str = "BE") -> dict:
         out["image_url"] = img.get("data-old-hires") or img.get("src")
 
     out["bsr"] = parse_bsr(soup, html, market)
+    out["bsr_sub"], out["bsr_sub_name"] = parse_sub_page(soup, out["bsr"], market)
 
     m = re.search(r"([0-9][.,][0-9])\s*(?:out of|van|sur|von|di|de)\s*5", html, re.I)
     if m:
@@ -1020,7 +1097,7 @@ def fetch_product_json(asin: str, market: str = "BE", log=print):
 def parse_product_json(obj: dict, asin: str, market: str) -> dict:
     """Приводит JSON Scrapingdog к формату check_asin."""
     out = {"asin": asin, "source": market, "rating": None, "count": None, "hist": {},
-           "image_url": None, "bsr": None, "note": ""}
+           "image_url": None, "bsr": None, "bsr_sub": None, "bsr_sub_name": None, "note": ""}
     if not obj:
         return out
 
@@ -1040,6 +1117,8 @@ def parse_product_json(obj: dict, asin: str, market: str) -> dict:
             {"Best Sellers Rank": first}, SD_MARKET.get(market, ("com", "us"))[1])
     if not out["bsr"]:
         out["bsr"] = extract_bsr_json(obj, SD_MARKET.get(market, ("com", "us"))[1])
+
+    out["bsr_sub"], out["bsr_sub_name"] = parse_sub_json(obj, out["bsr"])
 
     # распределение звёзд: dict или список ratings_distribution
     hist = obj.get("rating_breakdown") or obj.get("histogram") or obj.get("ratings_breakdown")
@@ -1188,7 +1267,7 @@ def enrich_bsr_hist(asin: str, market: str, need_bsr=True, need_hist=True,
     пока не получим нужное. Возвращает {'bsr': ..., 'hist': {...}}.
     """
     tries = BSR_RETRIES if tries is None else tries
-    out = {"bsr": None, "hist": {}}
+    out = {"bsr": None, "bsr_sub": None, "bsr_sub_name": None, "hist": {}}
     clean = extract_asin(asin)
     if not clean:
         return out
@@ -1216,6 +1295,7 @@ def enrich_bsr_hist(asin: str, market: str, need_bsr=True, need_hist=True,
         soup = BeautifulSoup(html, "html.parser")
         if need_bsr and not out["bsr"]:
             out["bsr"] = parse_bsr(soup, html, market)
+            out["bsr_sub"], out["bsr_sub_name"] = parse_sub_page(soup, out["bsr"], market)
         if need_hist and not out["hist"]:
             data = parse_rating(soup, html)
             if data.get("hist"):
@@ -1275,7 +1355,7 @@ def check_asin_api(raw_input: str, market: str = None, log=print, fallback_html=
             if not parsed.get("bsr"):
                 extra = enrich_bsr_hist(clean, mkt, need_bsr=True, need_hist=False,
                                         tries=max(1, BSR_RETRIES - 2), log=log)
-                parsed["bsr"] = extra["bsr"]
+                parsed.update({k: extra[k] for k in ("bsr", "bsr_sub", "bsr_sub_name")})
             parsed["_raw"] = obj
             return parsed
 
@@ -1287,7 +1367,8 @@ def check_asin_api(raw_input: str, market: str = None, log=print, fallback_html=
                 extra = enrich_bsr_hist(clean, mkt,
                                         need_bsr=not parsed.get("bsr"),
                                         need_hist=not parsed.get("hist"), log=log)
-                parsed["bsr"] = parsed.get("bsr") or extra["bsr"]
+                if not parsed.get("bsr"):
+                    parsed.update({k: extra[k] for k in ("bsr", "bsr_sub", "bsr_sub_name")})
                 if not parsed.get("hist") and extra["hist"]:
                     parsed["hist"] = extra["hist"]
             parsed["_raw"] = obj
